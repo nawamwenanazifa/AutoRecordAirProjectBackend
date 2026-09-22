@@ -1,0 +1,1 @@
+from accounts.managers.user_manager import UserManager  # noqa: F401

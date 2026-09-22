@@ -1,0 +1,1 @@
+from clients.querysets.client_qs import ClientQuerySet  # noqa: F401

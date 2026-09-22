@@ -1,0 +1,1 @@
+from accounts.services.user_service import register_staff_member  # noqa: F401

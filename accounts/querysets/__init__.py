@@ -1,0 +1,1 @@
+from accounts.querysets.user_qs import UserQuerySet  # noqa: F401
