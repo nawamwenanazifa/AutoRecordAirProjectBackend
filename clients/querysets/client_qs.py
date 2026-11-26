@@ -6,7 +6,7 @@ from core.models import SoftDeleteQuerySet
 
 
 class ClientQuerySet(SoftDeleteQuerySet):
-    def by_status(self, status: str):
+    def by_status(self, status):
         return self.filter(status=status)
 
     def active_clients(self):
@@ -18,7 +18,9 @@ class ClientQuerySet(SoftDeleteQuerySet):
     def blacklisted(self):
         return self.by_status(ClientStatus.BLACKLISTED)
 
-    def search(self, term: str):
+    def search(self, term):
+        if not term:
+            return self
         return self.filter(
             Q(company_name__icontains=term)
             | Q(first_name__icontains=term)

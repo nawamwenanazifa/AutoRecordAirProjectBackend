@@ -1,0 +1,86 @@
+"""finance/api/serializers/invoice_serializers.py"""
+from rest_framework import serializers
+
+from finance.models import Invoice
+
+
+class InvoiceListSerializer(serializers.ModelSerializer):
+    client_display = serializers.CharField(source="client.display_name", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
+
+    class Meta:
+        model = Invoice
+        fields = [
+            "id", "reference_number",
+            "client", "client_display",
+            "category", "category_display",
+            "amount", "currency",
+            "period_start", "period_end",
+            "status", "status_display",
+            "due_at", "paid_at",
+            "created_at",
+        ]
+
+
+class InvoiceDetailSerializer(serializers.ModelSerializer):
+    client_display = serializers.CharField(source="client.display_name", read_only=True)
+    issued_by_name = serializers.CharField(
+        source="issued_by.get_full_name", read_only=True,
+    )
+    cancelled_by_name = serializers.CharField(
+        source="cancelled_by.get_full_name", read_only=True,
+    )
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
+    outstanding_balance = serializers.DecimalField(
+        max_digits=14, decimal_places=2, read_only=True,
+    )
+    confirmed_paid_total = serializers.DecimalField(
+        max_digits=14, decimal_places=2, read_only=True,
+    )
+
+    class Meta:
+        model = Invoice
+        fields = [
+            "id", "reference_number",
+            "client", "client_display",
+            "category", "category_display", "description",
+            "amount", "currency",
+            "period_start", "period_end",
+            "status", "status_display",
+            "issued_at", "issued_by", "issued_by_name",
+            "due_at", "paid_at",
+            "cancelled_at", "cancelled_by", "cancelled_by_name", "cancelled_reason",
+            "outstanding_balance", "confirmed_paid_total",
+            "created_at", "updated_at",
+        ]
+        read_only_fields = [
+            "id", "reference_number", "status",
+            "issued_at", "issued_by",
+            "paid_at", "cancelled_at", "cancelled_by", "cancelled_reason",
+            "created_at", "updated_at",
+        ]
+
+
+class InvoiceCreateSerializer(serializers.Serializer):
+    """Input for issue_invoice service."""
+    client = serializers.UUIDField()
+    category = serializers.CharField()
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2)
+    currency = serializers.CharField(required=False, default="UGX")
+    period_start = serializers.DateField()
+    period_end = serializers.DateField()
+    due_at = serializers.DateField(required=False, allow_null=True)
+    description = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if attrs["period_end"] < attrs["period_start"]:
+            raise serializers.ValidationError(
+                {"period_end": "Must be on or after period_start."},
+            )
+        return attrs
+
+
+class InvoiceCancelSerializer(serializers.Serializer):
+    reason = serializers.CharField()

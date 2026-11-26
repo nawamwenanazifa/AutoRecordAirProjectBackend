@@ -1,0 +1,26 @@
+"""programs/services/__init__.py — public API of the Programs services."""
+from programs.services.airtime_slot_service import (  # noqa: F401
+    clear_airtime_slot,
+    create_airtime_slot,
+    log_airtime_completion,
+    register_payment_confirmation_checker,
+)
+from programs.services.presenter_assignment_service import (  # noqa: F401
+    assign_presenter,
+    remove_presenter,
+)
+from programs.services.program_service import (  # noqa: F401
+    approve_program,
+    reject_program,
+)
+
+__all__ = [
+    "approve_program",
+    "assign_presenter",
+    "clear_airtime_slot",
+    "create_airtime_slot",
+    "log_airtime_completion",
+    "register_payment_confirmation_checker",
+    "reject_program",
+    "remove_presenter",
+]

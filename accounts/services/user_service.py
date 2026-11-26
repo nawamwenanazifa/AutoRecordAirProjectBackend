@@ -1,21 +1,44 @@
-"""accounts/services/user_service.py - business logic for staff
-registration (spec section 2.D), kept out of serializers/views so the
-same rule (role must be assignable by the acting user) applies
-whether it's called from the API, the admin, or a management command."""
+from django.db import transaction
 from django.contrib.auth import get_user_model
-
-from accounts.exceptions import RoleNotAssignableError
-from core.constants.roles.assignable_roles import get_assignable_roles
 
 User = get_user_model()
 
 
-def register_staff_member(*, actor, data: dict, password: str | None = None):
-    role = data.get("role")
-    if role is not None and actor.role_id and role.name not in get_assignable_roles(actor.role.name) and not actor.is_superuser:
-        raise RoleNotAssignableError(extra={"role": role.name})
+@transaction.atomic
+def register_staff_member(*, actor, data, password=None):
+    """
+    Creates a new staff member.
+    Only sets fields that exist on the User model.
+    """
+    # Determine the company
+    target_company = data.get("company_id") or data.get("company")
+    if not getattr(actor, 'is_superuser', False):
+        target_company = getattr(actor, 'company', None)
 
-    user = User(**{k: v for k, v in data.items() if k != "password"})
-    user.set_password(password or User.objects.make_random_password())
-    user.save()
+    # Determine foreign keys
+    department = data.get("department") or data.get("department_id")
+    role = data.get("role") or data.get("role_id")
+
+    # Extract the company_id safely
+    company_id = None
+    if target_company:
+        if hasattr(target_company, 'id'):
+            company_id = target_company.id
+        else:
+            company_id = target_company  # already a UUID
+
+    user = User.objects.create_user(
+        username=data.get("username"),
+        email=data.get("email"),
+        password=password,
+        first_name=data.get("first_name", ""),
+        last_name=data.get("last_name", ""),
+        phone_number=data.get("phone_number", ""),
+        employee_id=data.get("employee_id"),
+        department_id=department.pk if department else None,
+        role_id=role.pk if role else None,
+        company_id=company_id,
+        is_active_staff=True,
+    )
+
     return user

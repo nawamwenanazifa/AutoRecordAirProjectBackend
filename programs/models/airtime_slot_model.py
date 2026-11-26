@@ -1,0 +1,96 @@
+"""
+programs/models/airtime_slot_model.py — §2.B + §2.E.
+
+A concrete scheduled airing: which program, which client booked it,
+when it runs, who presents it, and its clearance/completion state.
+
+Payment gate note
+-----------------
+§2.E requires confirmed payment before scheduling. The gate is enforced
+in AirtimeSlotService against a deferred hook that Finance installs.
+The model does NOT carry an FK to an Invoice — that would couple
+Programs to Finance at the schema level and create a circular import.
+"""
+from django.conf import settings
+from django.db import models
+
+from clients.models import Client
+from core.models import BaseModel
+from programs.constants import ClearanceStatus
+from programs.managers.airtime_slot_manager import (
+    ActiveAirtimeSlotManager,
+    AllAirtimeSlotManager,
+)
+from programs.models.program_model import Program
+
+
+class AirtimeSlot(BaseModel):
+    program = models.ForeignKey(
+        Program, related_name="airtime_slots",
+        on_delete=models.PROTECT,
+    )
+    client = models.ForeignKey(
+        Client, related_name="airtime_slots",
+        on_delete=models.PROTECT,
+    )
+    scheduled_start = models.DateTimeField(db_index=True)
+    scheduled_end = models.DateTimeField(db_index=True)
+    presenter = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="airtime_slots_presented",
+        null=True, blank=True, on_delete=models.SET_NULL,
+        help_text="Overrides the program's primary presenter if set.",
+    )
+
+    # --- NEW FIELD FOR PRESENTER PORTAL ---
+    ad_copy = models.TextField(
+        blank=True, 
+        default="", 
+        help_text="The script the presenter needs to read."
+    )
+    # --------------------------------------
+
+    # §2.E 'Clearance status'
+    clearance_status = models.CharField(
+        max_length=10, choices=ClearanceStatus.choices,
+        default=ClearanceStatus.PENDING, db_index=True,
+    )
+    cleared_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="airtime_slots_cleared",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    cleared_at = models.DateTimeField(null=True, blank=True)
+
+    # §2.E step 9 'Completion logged'
+    completion_logged_at = models.DateTimeField(null=True, blank=True)
+    completion_notes = models.TextField(blank=True, default="")
+    
+    # --- NEW FIELD FOR PROOF OF BROADCAST ---
+    completion_proof = models.FileField(
+        upload_to="broadcast_proofs/", null=True, blank=True,
+        help_text="Proof of broadcast (image, audio, or document)."
+    )
+    # ----------------------------------------
+
+    completed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="airtime_slots_completed",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+
+    objects = ActiveAirtimeSlotManager()
+    all_objects = AllAirtimeSlotManager()
+
+    class Meta(BaseModel.Meta):
+        ordering = ["scheduled_start"]
+        indexes = [
+            models.Index(fields=["scheduled_start", "clearance_status"]),
+            models.Index(fields=["client", "scheduled_start"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(scheduled_end__gt=models.F("scheduled_start")),
+                name="airtime_slot_end_after_start",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.program.name} @ {self.scheduled_start:%Y-%m-%d %H:%M}"

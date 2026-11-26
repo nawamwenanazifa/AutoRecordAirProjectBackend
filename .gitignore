@@ -1,4 +1,27 @@
-﻿__pycache__/
+﻿# Python
+__pycache__/
+*.py[cod]
+*.sqlite3
+venv/
+env/
+.pytest_cache/
+
+# Django
+/staticfiles/
+/media/
+
+# Node
+node_modules/
+package-lock.json
+package.json
+
+# Environment
+.env
+
+# Wrongly created folders
+backend/
+ackend/
+node_modules/__pycache__/
 *.py[cod]
 *.class
 

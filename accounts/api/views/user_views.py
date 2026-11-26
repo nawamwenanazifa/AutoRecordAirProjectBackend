@@ -1,8 +1,10 @@
 from django.contrib.auth import get_user_model
-from rest_framework import generics, permissions
+from rest_framework import generics, permissions, status
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
-from accounts.api.permissions import CanManageStaff
-from accounts.api.serializers import MeSerializer, UserSerializer
+from accounts.api.permissions import CanManageStaff, CanViewPresenterDirectory
+from accounts.api.serializers import MeSerializer, PresenterOptionSerializer, UserSerializer
 from accounts.selectors.user_selectors import list_staff
 from rest_framework import viewsets
 
@@ -28,3 +30,15 @@ class UserViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return list_staff()
+
+    @action(
+        detail=False,
+        methods=["get"],
+        permission_classes=[CanViewPresenterDirectory],
+        serializer_class=PresenterOptionSerializer,
+    )
+    def presenters(self, request):
+        presenters = list_staff(role_slug="presenter").filter(
+            is_active=True, is_active_staff=True
+        )
+        return Response(PresenterOptionSerializer(presenters, many=True).data, status=status.HTTP_200_OK)

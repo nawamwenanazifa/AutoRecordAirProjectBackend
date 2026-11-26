@@ -1,24 +1,40 @@
-"""core/constants/roles/display_names.py - human-readable labels."""
+"""core/constants/roles/display_names.py — human-readable labels."""
 from core.constants.roles.roles import (
     ACCOUNTANT,
     ADMIN,
+    BROADCAST_ENGINEER,
     DIRECTOR,
     FINANCE,
+    FINANCE_MANAGER,
+    HR_OFFICER,
+    MARKETING_OFFICER,
+    NEWS_EDITOR,
     PRESENTER,
+    PRODUCER,
     PROGRAMS_DIRECTOR,
     RECEPTION,
+    REPORTER,
+    SALES_MANAGER,
     STATION_MANAGER,
 )
 
 ROLE_DISPLAY_NAMES = {
-    RECEPTION: "Reception / Front Desk / Cashier",
-    FINANCE: "Finance",
+    DIRECTOR: "Director",
+    STATION_MANAGER: "Station Manager",
+    ADMIN: "System Administrator",
+    FINANCE_MANAGER: "Finance Manager",
+    FINANCE: "Finance Officer",
     ACCOUNTANT: "Accountant",
     PROGRAMS_DIRECTOR: "Programs Director",
+    PRODUCER: "Program Producer",
     PRESENTER: "Presenter",
-    STATION_MANAGER: "Station Manager / Administrator",
-    DIRECTOR: "Director",
-    ADMIN: "System Administrator",
+    NEWS_EDITOR: "News Editor",
+    REPORTER: "Reporter",
+    SALES_MANAGER: "Sales Manager",
+    MARKETING_OFFICER: "Marketing Officer",
+    BROADCAST_ENGINEER: "Broadcast Engineer",
+    HR_OFFICER: "HR Officer",
+    RECEPTION: "Reception / Front Desk / Cashier",
 }
 
 __all__ = ["ROLE_DISPLAY_NAMES"]

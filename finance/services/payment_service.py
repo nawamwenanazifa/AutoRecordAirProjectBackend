@@ -1,0 +1,225 @@
+"""
+finance/services/payment_service.py
+===================================
+
+Payment recording and confirmation (§2.C).
+
+Workflow:
+
+    record_payment   — log money received, unconfirmed
+    confirm_payment  — Finance signs off; generates receipt;
+                       recalculates invoice status; unlocks airtime
+    reject_payment   — Finance refuses; soft-deletes the record
+
+Segregation of duties: the actor who recorded a payment cannot be the
+one to confirm it (``CannotConfirmOwnPayment``). Matches §5.A's
+no-self-approval rule at the money level.
+"""
+from __future__ import annotations
+
+from django.db import transaction
+from django.db.models import Sum
+from django.utils import timezone
+
+from core.constants.choices import PaymentMethod  # noqa: F401 — re-exported for callers
+from core.services.audit import record_audit_log
+from core.services.identifiers import generate_reference_number
+from finance.constants import InvoiceStatus
+from finance.exceptions import (
+    CannotConfirmOwnPayment,
+    InvoiceAlreadyPaid,
+    InvoiceCancelled,
+    InvoiceNotFound,
+    PaymentAlreadyConfirmed,
+    PaymentExceedsInvoice,
+    PaymentNotFound,
+)
+from finance.models import Invoice, Payment
+
+
+# =============================================================================
+# INTERNAL HELPERS
+# =============================================================================
+
+def _get_invoice(invoice_id):
+    invoice = Invoice.objects.filter(pk=invoice_id).first()
+    if invoice is None:
+        raise InvoiceNotFound()
+    return invoice
+
+
+def _get_payment(payment_id):
+    payment = Payment.objects.filter(pk=payment_id).first()
+    if payment is None:
+        raise PaymentNotFound()
+    return payment
+
+
+def _recalculate_invoice_status(invoice):
+    """Recalculate the invoice status after a payment change."""
+    total = (
+        invoice.payments
+        .filter(confirmed_at__isnull=False, is_deleted=False)
+        .aggregate(total=Sum("amount"))
+        .get("total") or 0
+    )
+
+    if total >= invoice.amount:
+        invoice.status = InvoiceStatus.PAID
+        invoice.paid_at = invoice.paid_at or timezone.now()
+    elif total > 0:
+        invoice.status = InvoiceStatus.PARTIAL
+    else:
+        invoice.status = InvoiceStatus.ISSUED
+        invoice.paid_at = None
+
+    invoice.save(update_fields=["status", "paid_at", "updated_at"])
+
+
+# =============================================================================
+# PUBLIC OPERATIONS
+# =============================================================================
+
+@transaction.atomic
+def record_payment(
+    *,
+    invoice_id,
+    amount,
+    method,
+    received_at,
+    actor,
+    reference_number="",
+    notes="",
+):
+    """Record a payment against an invoice. Unconfirmed.
+
+    Raises:
+        InvoiceNotFound
+        InvoiceCancelled
+        InvoiceAlreadyPaid
+        PaymentExceedsInvoice
+    """
+    invoice = _get_invoice(invoice_id)
+
+    if invoice.status == InvoiceStatus.CANCELLED:
+        raise InvoiceCancelled()
+
+    if invoice.status == InvoiceStatus.PAID:
+        raise InvoiceAlreadyPaid()
+
+    # The outstanding balance check uses confirmed payments only — the
+    # new payment is unconfirmed, so the outstanding is still what was
+    # owed before this payment.
+    if amount > invoice.outstanding_balance:
+        raise PaymentExceedsInvoice(
+            message=(
+                f"Payment ({amount}) exceeds outstanding balance "
+                f"({invoice.outstanding_balance})."
+            ),
+        )
+
+    payment = Payment.objects.create(
+        invoice=invoice,
+        amount=amount,
+        currency=invoice.currency,
+        method=method,
+        reference_number=reference_number,
+        received_at=received_at,
+        recorded_by=actor,
+        notes=notes,
+        created_by=actor,
+        updated_by=actor,
+    )
+
+    record_audit_log(
+        actor=actor,
+        action="payment.recorded",
+        entity="finance.Payment",
+        entity_id=payment.pk,
+        extra={
+            "invoice_id": str(invoice.pk),
+            "amount": str(amount),
+            "method": method,
+        },
+    )
+    return payment
+
+
+@transaction.atomic
+def confirm_payment(*, payment_id, actor):
+    """Confirm a payment and generate its receipt.
+
+    Side effects:
+    - Sets ``confirmed_by``, ``confirmed_at``, ``receipt_number``.
+    - Recalculates the invoice's status (PARTIAL / PAID).
+    - This is the step that satisfies §2.E's payment gate for any
+      airtime slot covered by the invoice.
+
+    Raises:
+        PaymentNotFound
+        PaymentAlreadyConfirmed
+        CannotConfirmOwnPayment — segregation of duties
+    """
+    payment = _get_payment(payment_id)
+
+    if payment.confirmed_at is not None:
+        raise PaymentAlreadyConfirmed()
+
+    if payment.recorded_by_id == actor.pk:
+        raise CannotConfirmOwnPayment()
+
+    payment.confirmed_by = actor
+    payment.confirmed_at = timezone.now()
+    payment.receipt_number = generate_reference_number(
+        "RCP", Payment, field="receipt_number",
+    )
+    payment.updated_by = actor
+    payment.save(update_fields=[
+        "confirmed_by", "confirmed_at", "receipt_number",
+        "updated_by", "updated_at",
+    ])
+
+    _recalculate_invoice_status(payment.invoice)
+
+    record_audit_log(
+        actor=actor,
+        action="payment.confirmed",
+        entity="finance.Payment",
+        entity_id=payment.pk,
+        extra={
+            "invoice_id": str(payment.invoice_id),
+            "amount": str(payment.amount),
+            "receipt_number": payment.receipt_number,
+        },
+    )
+    return payment
+
+
+@transaction.atomic
+def reject_payment(*, payment_id, actor, reason):
+    """Soft-delete an unconfirmed payment.
+
+    Raises:
+        PaymentNotFound
+        PaymentAlreadyConfirmed
+    """
+    payment = _get_payment(payment_id)
+
+    if payment.confirmed_at is not None:
+        raise PaymentAlreadyConfirmed(
+            message="A confirmed payment cannot be rejected. Reverse it with a new expense or adjustment.",
+        )
+
+    payment.delete(user=actor, reason=reason or "Rejected by Finance")
+
+    record_audit_log(
+        actor=actor,
+        action="payment.rejected",
+        entity="finance.Payment",
+        entity_id=payment.pk,
+        extra={"reason": reason},
+    )
+    return payment
+
+
+__all__ = ["confirm_payment", "record_payment", "reject_payment"]

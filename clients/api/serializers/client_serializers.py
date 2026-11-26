@@ -9,7 +9,7 @@ class ClientListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Client
-        fields = ["id", "client_code", "display_name", "client_type", "status", "email", "phone_number", "created_at"]
+        fields = ["id", "client_code", "display_name", "client_type", "client_category", "status", "email", "phone_number", "created_at"]
 
 
 class ClientDetailSerializer(serializers.ModelSerializer):
@@ -20,6 +20,7 @@ class ClientDetailSerializer(serializers.ModelSerializer):
         model = Client
         fields = [
             "id", "client_code", "display_name", "client_type",
+            "client_category",
             "first_name", "last_name", "company_name", "contact_person",
             "email", "phone_number", "address", "status", "notes",
             "contacts", "created_at", "updated_at",

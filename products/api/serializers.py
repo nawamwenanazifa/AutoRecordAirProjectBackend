@@ -1,0 +1,102 @@
+from rest_framework import serializers
+
+from products.models import Enrollment, Product
+
+
+class ProductSerializer(serializers.ModelSerializer):
+    program_name = serializers.CharField(
+        source="program.name",
+        read_only=True,
+        allow_null=True,
+    )
+    category_display = serializers.CharField(
+        source="get_category_display",
+        read_only=True,
+    )
+    final_price = serializers.DecimalField(
+        max_digits=12, 
+        decimal_places=2, 
+        read_only=True
+    )
+
+    class Meta:
+        model = Product
+        fields = [
+            "id",
+            "name",
+            "program",
+            "program_name",
+            "category",
+            "category_display",
+            "default_price",
+            "discount_percentage",
+            "final_price",
+            "description",
+            "is_active",
+        ]
+        read_only_fields = ["id", "category_display", "final_price"]
+
+
+class EnrollmentSerializer(serializers.ModelSerializer):
+    client_display = serializers.CharField(
+        source="client.display_name",
+        read_only=True,
+    )
+    product_name = serializers.CharField(
+        source="product.name",
+        read_only=True,
+    )
+    # Changed from product.price to product.final_price
+    product_price = serializers.DecimalField(
+        source="product.final_price", 
+        max_digits=12,
+        decimal_places=2,
+        read_only=True,
+    )
+    purchase_order_id = serializers.UUIDField(
+        source="purchase_order.id", read_only=True, allow_null=True
+    )
+
+    class Meta:
+        model = Enrollment
+        fields = [
+            "id",
+            "client",
+            "client_display",
+            "product",
+            "product_name",
+            "product_price",
+            "purchase_order_id",
+            "quantity",
+            "booking_start",
+            "booking_end",
+            "frequency",
+            "times",
+            "status",
+            "source",
+            "invoice",
+            "notes",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at", "invoice"]
+
+    def validate_times(self, value):
+        if not isinstance(value, list) or not value:
+            raise serializers.ValidationError(
+                "Provide at least one time in HH:MM format."
+            )
+        for t in value:
+            if not isinstance(t, str) or len(t) != 5 or t[2] != ":":
+                raise serializers.ValidationError(
+                    f"'{t}' is not a valid HH:MM string."
+                )
+        return value
+
+    def validate(self, attrs):
+        start = attrs.get("booking_start")
+        end = attrs.get("booking_end")
+        if start and end and end < start:
+            raise serializers.ValidationError(
+                {"booking_end": "End date must be on or after the start date."}
+            )
+        return attrs

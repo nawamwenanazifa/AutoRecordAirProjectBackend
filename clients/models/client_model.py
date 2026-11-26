@@ -1,6 +1,11 @@
-"""clients/models/client_model.py - spec section 2.A, Client
-Management Module. An advertiser, sponsor, or program client -
-individual or company."""
+"""
+clients/models/client_model.py
+==============================
+
+Spec section 2.A, Client Management Module.
+
+An advertiser, sponsor, or program client — individual or company.
+"""
 from django.db import models
 
 from clients.constants import ClientStatus, ClientType
@@ -12,19 +17,54 @@ from core.validators.fields import phone_number_validator
 
 class Client(BaseModel):
     client_code = models.CharField(max_length=20, unique=True, editable=False)
-    client_type = models.CharField(max_length=10, choices=ClientType.choices, default=ClientType.INDIVIDUAL)
+    client_type = models.CharField(
+        max_length=10,
+        choices=ClientType.choices,
+        default=ClientType.INDIVIDUAL,
+    )
 
+    # NEW: Link an individual to a parent company
+    parent_company = models.ForeignKey(
+        "self",
+        related_name="individual_clients",
+        null=True, blank=True,
+        on_delete=models.SET_NULL,
+        limit_choices_to={'client_type': 'company'},
+        help_text="The company this individual belongs to (if any)."
+    )
+
+    # Individual fields
     first_name = models.CharField(max_length=100, blank=True)
     last_name = models.CharField(max_length=100, blank=True)
 
+    # Company fields
     company_name = models.CharField(max_length=150, blank=True)
-    contact_person = models.CharField(max_length=150, blank=True, help_text="Primary contact at the company.")
+    contact_person = models.CharField(
+        max_length=150, blank=True,
+        help_text="Primary contact at the company.",
+    )
 
     email = models.EmailField(blank=True)
-    phone_number = models.CharField(max_length=20, validators=[phone_number_validator])
+    phone_number = models.CharField(
+        max_length=20, validators=[phone_number_validator],
+    )
     address = models.TextField(blank=True)
 
-    status = models.CharField(max_length=15, choices=ClientStatus.choices, default=ClientStatus.ACTIVE, db_index=True)
+    status = models.CharField(
+        max_length=15,
+        choices=ClientStatus.choices,
+        default=ClientStatus.ACTIVE,
+        db_index=True,
+    )
+    
+    # --- Prepaid vs Postpaid ---
+    client_category = models.CharField(
+        max_length=20,
+        choices=[("prepaid", "Prepaid (Credit)"), ("postpaid", "Postpaid (Invoice)")],
+        default="postpaid",
+        help_text="Prepaid: Pays upfront. Postpaid: Consumes then invoiced."
+    )
+
     notes = models.TextField(blank=True)
 
     objects = ClientManager()
@@ -43,11 +83,7 @@ class Client(BaseModel):
 
     def save(self, *args, **kwargs):
         if not self.client_code:
-            count_this_year = Client.all_objects.filter(created_at__year=self._current_year()).count() + 1
-            self.client_code = generate_reference_number("CLI", count_this_year)
+            self.client_code = generate_reference_number(
+                "CLI", type(self), field="client_code",
+            )
         super().save(*args, **kwargs)
-
-    @staticmethod
-    def _current_year():
-        from django.utils import timezone
-        return timezone.now().year

@@ -1,7 +1,9 @@
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import environ
+from corsheaders.defaults import default_headers
 
 # ============================================================
 # PATHS
@@ -12,6 +14,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 env = environ.Env()
 environ.Env.read_env(BASE_DIR / ".env")
+
+DEFAULT_TAX_RATE = Decimal(env("DEFAULT_TAX_RATE", default="0"))
+STATION_NAME = env("STATION_NAME", default="Busoga One 90.6 FM Ltd")
+STATION_ADDRESS = env("STATION_ADDRESS", default="Plot 10, Kyesimira Rd, P.O. Box 691, Jinja, Uganda")
+STATION_PHONES = env.list("STATION_PHONES", default=["0200907907", "0393216518", "Toll free: 0800190690"])
+STATION_EMAILS = env.list("STATION_EMAILS", default=["news@busogaone.com", "admin@busogaone.com"])
+STATION_WEBSITE = env("STATION_WEBSITE", default="www.busogaone.com")
 
 # ============================================================
 # CORE SECURITY
@@ -40,14 +49,33 @@ THIRD_PARTY_APPS = [
     "corsheaders",
     "django_filters",
     "drf_spectacular",
-    "django_extensions",
+    # django_extensions is dev-only — enabled in development.py.
 ]
 
-# Each module app is added here as it's built.
 LOCAL_APPS = [
+    # --- Foundation ------------------------------------------------
     "core",
     "accounts.apps.AccountsConfig",
+
+    # --- Business modules (§2.A–§2.F + Requisition) -----------------
     "clients.apps.ClientsConfig",
+    "programs.apps.ProgramsConfig",
+    "finance.apps.FinanceConfig",
+    "hr.apps.HRConfig",
+    "requisitions.apps.RequisitionsConfig",
+    "reports.apps.ReportsConfig",
+    "notifications.apps.NotificationsConfig",
+
+    # --- Front-desk products & Jazlah Soho logs (new) --------------
+    "products.apps.ProductsConfig",
+    "logs.apps.LogsConfig",
+    "messaging.apps.MessagingConfig",
+
+    # --- Facade applications (reusable domain APIs) -----------------
+    "company.apps.CompanyConfig",
+    "user.apps.UserConfig",
+    "membership.apps.MembershipConfig",
+    "employee.apps.EmployeeConfig",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -67,6 +95,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "core.middleware.CurrentUserMiddleware",
     "core.middleware.RequestLoggingMiddleware",
+    "core.middleware.StaffActivityLogMiddleware",  # <-- ADDED HERE
 ]
 
 ROOT_URLCONF = "autorecords_air_project.urls"
@@ -161,7 +190,19 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
+# ============================================================
+# CORS (Cross-Origin Resource Sharing)
+# ============================================================
+
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")
+
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:5174",
+]
 
 # ============================================================
 # LOGGING

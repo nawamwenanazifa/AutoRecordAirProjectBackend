@@ -1,27 +1,19 @@
-"""
-core/exceptions.py
-
-Application exception hierarchy for AutoRecords Air. Defines a root
-BaseAppException, common HTTP-oriented exceptions, and domain base
-exceptions. core/api/exceptions.py (next step) converts these into a
-consistent API error envelope.
-"""
+"""core/exceptions.py — root application exception hierarchy."""
 from __future__ import annotations
 
-from collections.abc import Mapping
-from http import HTTPStatus
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Mapping, Optional
 
 from django.utils import timezone
+from http import HTTPStatus
 
 
 class BaseAppException(Exception):
     message: ClassVar[str] = "An unexpected error occurred."
     code: ClassVar[str] = "UNEXPECTED_ERROR"
-    status: ClassVar[int | HTTPStatus] = HTTPStatus.INTERNAL_SERVER_ERROR
+    status: ClassVar[int] = HTTPStatus.INTERNAL_SERVER_ERROR
     category: ClassVar[str] = "system"
 
-    def __init__(self, message=None, code=None, extra: Mapping[str, Any] | None = None, correlation_id: str | None = None):
+    def __init__(self, message=None, code=None, extra=None, correlation_id=None):
         self.message = message or self.__class__.message
         self.code = code or self.__class__.code
         self.extra = dict(extra or {})
@@ -32,18 +24,23 @@ class BaseAppException(Exception):
     def http_status(self) -> int:
         return int(self.status)
 
-    def to_dict(self) -> dict[str, dict[str, Any]]:
-        return {"error": {
-            "code": self.code, "message": self.message, "category": self.category,
-            "extra": self.extra, "correlation_id": self.correlation_id,
-            "timestamp": timezone.now().isoformat(timespec="seconds"),
-        }}
+    def to_dict(self):
+        return {
+            "error": {
+                "code": self.code,
+                "message": self.message,
+                "category": self.category,
+                "extra": self.extra,
+                "correlation_id": self.correlation_id,
+                "timestamp": timezone.now().isoformat(timespec="seconds"),
+            }
+        }
 
-    def __str__(self) -> str:
+    def __str__(self):
         return f"[{self.code}] {self.message}"
 
 
-# ---- HTTP-oriented -----------------------------------------------------
+# ---- HTTP-oriented ----
 
 class ValidationError(BaseAppException):
     message = "Invalid input data."
@@ -94,12 +91,7 @@ class BusinessRuleViolation(BaseAppException):
     category = "business"
 
 
-# ---- Domain base exceptions --------------------------------------------
-# Each app combines one of these with an HTTP-oriented exception above:
-#
-#   class ClientNotFound(ClientException, NotFound):
-#       message = "No client found with the given ID."
-#       code = "CLIENT_NOT_FOUND"
+# ---- Domain bases ----
 
 class ClientException(BaseAppException):
     message = "A client management error occurred."
@@ -113,8 +105,50 @@ class UserException(BaseAppException):
     category = "user"
 
 
+class ProgramException(BaseAppException):
+    message = "A program management error occurred."
+    code = "PROGRAM_ERROR"
+    category = "program"
+
+
+class FinanceException(BaseAppException):
+    message = "A finance error occurred."
+    code = "FINANCE_ERROR"
+    category = "finance"
+
+
+class HRException(BaseAppException):
+    message = "An HR error occurred."
+    code = "HR_ERROR"
+    category = "hr"
+
+
+class RequisitionException(BaseAppException):
+    message = "A requisition error occurred."
+    code = "REQUISITION_ERROR"
+    category = "requisition"
+
+
+class ReportException(BaseAppException):
+    message = "A reporting error occurred."
+    code = "REPORT_ERROR"
+    category = "report"
+
+
 __all__ = [
-    "AuthenticationError", "BaseAppException", "BusinessRuleViolation",
-    "ClientException", "ConflictError", "DuplicateError", "NotFound",
-    "PermissionDenied", "UserException", "ValidationError",
+    "AuthenticationError",
+    "BaseAppException",
+    "BusinessRuleViolation",
+    "ClientException",
+    "ConflictError",
+    "DuplicateError",
+    "FinanceException",
+    "HRException",
+    "NotFound",
+    "PermissionDenied",
+    "ProgramException",
+    "ReportException",
+    "RequisitionException",
+    "UserException",
+    "ValidationError",
 ]

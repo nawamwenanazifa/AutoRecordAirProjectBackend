@@ -1,0 +1,26 @@
+"""finance/models/__init__.py — re-exports."""
+from finance.models.budget_model import Budget  # noqa: F401
+from finance.models.expense_model import Expense  # noqa: F401
+from finance.models.invoice_model import Invoice  # noqa: F401
+from finance.models.payment_model import Payment  # noqa: F401
+
+# NEW: Purchase Order
+from finance.models.purchase_order_model import (  # noqa: F401
+    PurchaseOrder,
+    PurchaseOrderItem,
+    PurchaseOrderItemType,
+    PurchaseOrderSequence,
+    PurchaseOrderStatus,
+)
+
+__all__ = [
+    "Budget",
+    "Expense",
+    "Invoice",
+    "Payment",
+    "PurchaseOrder",
+    "PurchaseOrderItem",
+    "PurchaseOrderItemType",
+    "PurchaseOrderSequence",
+    "PurchaseOrderStatus",
+]

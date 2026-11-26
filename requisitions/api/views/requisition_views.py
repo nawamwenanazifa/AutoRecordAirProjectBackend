@@ -1,0 +1,314 @@
+"""
+requisitions/api/views/requisition_views.py
+===========================================
+
+The Requisition viewset — every workflow action lives here as a POST
+action. No generic create path; `create` calls the service which
+generates the reference number and applies duplicate detection.
+
+Every action maps to exactly one service function. The service layer
+enforces the state machine and the no-self-approval rule; the view
+layer enforces "is this user allowed to call this action at all".
+"""
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from accounts.models import User
+from requisitions.api.filters import RequisitionFilter
+from requisitions.api.permissions import (
+    CanApproveRequisition,
+    CanAuthorizePayment,
+    CanCreateRequisition,
+    CanExecutePayment,
+    CanReviewRequisition,
+)
+from requisitions.api.serializers import (
+    RequisitionActionBodySerializer,
+    RequisitionCommentCreateSerializer,
+    RequisitionCommentSerializer,
+    RequisitionCreateSerializer,
+    RequisitionDetailSerializer,
+    RequisitionDocumentSerializer,
+    RequisitionDocumentUploadSerializer,
+    RequisitionListSerializer,
+    RequisitionUpdateDraftSerializer,
+)
+from requisitions.models import Requisition
+from requisitions.selectors import get_requisition, list_requisitions
+from requisitions.services import (
+    add_comment,
+    attach_document,
+    close_requisition,
+    create_requisition,
+    director_authorize,
+    director_decline,
+    execute_payment,
+    finance_forward_to_station_manager,
+    finance_receive,
+    finance_send_to_director,
+    station_manager_approve,
+    station_manager_decline,
+    submit_requisition,
+    update_draft,
+)
+
+
+class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
+    """Read-only at the HTTP verb level. Every mutation goes through an
+    explicit action that calls exactly one service function.
+    """
+    queryset = Requisition.objects.all()
+    filterset_class = RequisitionFilter
+
+    def get_queryset(self):
+        qs = list_requisitions(filters=self.request.query_params)
+
+        # Requestor sees only their own unless they hold an approval-tier
+        # role. HR Officer / Finance / SM / Director / Admin see all.
+        user = self.request.user
+        slugs = getattr(user, "active_role_slugs", frozenset())
+        approval_roles = {
+            "finance_manager", "finance", "accountant",
+            "station_manager", "director", "admin", "hr_officer",
+        }
+        if not (slugs & approval_roles):
+            qs = qs.by_requester(user.pk)
+        return qs
+
+    def get_serializer_class(self):
+        if self.action == "list":
+            return RequisitionListSerializer
+        if self.action == "create_requisition":
+            return RequisitionCreateSerializer
+        if self.action == "update_draft":
+            return RequisitionUpdateDraftSerializer
+        if self.action == "add_comment_action":
+            return RequisitionCommentCreateSerializer
+        if self.action == "attach_document_action":
+            return RequisitionDocumentUploadSerializer
+        if self.action in {
+            "submit", "finance_receive_action",
+            "finance_forward_to_sm", "finance_send_to_director",
+            "sm_approve", "sm_decline",
+            "director_authorize_action", "director_decline_action",
+            "execute_payment_action", "close",
+        }:
+            return RequisitionActionBodySerializer
+        return RequisitionDetailSerializer
+
+    def get_permissions(self):
+        # Create / draft edit — create permission
+        if self.action in {"create_requisition", "update_draft", "submit"}:
+            return [CanCreateRequisition()]
+        # Finance actions
+        if self.action in {
+            "finance_receive_action", "finance_forward_to_sm",
+            "finance_send_to_director", "close",
+        }:
+            return [CanReviewRequisition()]
+        # Station Manager actions
+        if self.action in {"sm_approve", "sm_decline"}:
+            return [CanApproveRequisition()]
+        # Director actions
+        if self.action in {"director_authorize_action", "director_decline_action"}:
+            return [CanAuthorizePayment()]
+        # Accountant
+        if self.action == "execute_payment_action":
+            return [CanExecutePayment()]
+        # Everything else (list, retrieve, comments, documents)
+        return [IsAuthenticated()]
+
+    # ---------------------------------------------------------------------
+    # CREATE + EDIT DRAFT
+    # ---------------------------------------------------------------------
+
+    @action(detail=False, methods=["post"], url_path="create")
+    def create_requisition(self, request):
+        """POST /requisitions/create/"""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        target_user_id = data.get("requester") or request.user.pk
+        requester = User.objects.get(pk=target_user_id)
+
+        req = create_requisition(
+            requester=requester,
+            category=data["category"],
+            description=data["description"],
+            justification=data["justification"],
+            amount=data["amount"],
+            currency=data.get("currency", "UGX"),
+            department_id=data.get("department"),
+            budget_line=data.get("budget_line", ""),
+            actor=request.user,
+        )
+        return Response(
+            RequisitionDetailSerializer(req).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["patch"])
+    def update_draft(self, request, pk=None):
+        """PATCH /requisitions/{id}/update_draft/"""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = update_draft(
+            requisition_id=pk,
+            actor=request.user,
+            **serializer.validated_data,
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    # ---------------------------------------------------------------------
+    # WORKFLOW ACTIONS
+    # ---------------------------------------------------------------------
+
+    @action(detail=True, methods=["post"])
+    def submit(self, request, pk=None):
+        """DRAFT → SUBMITTED. Only the requester may call this."""
+        req = submit_requisition(requisition_id=pk, actor=request.user)
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="finance_receive")
+    def finance_receive_action(self, request, pk=None):
+        """SUBMITTED → UNDER_FINANCE_REVIEW."""
+        req = finance_receive(requisition_id=pk, actor=request.user)
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="finance_forward_to_sm")
+    def finance_forward_to_sm(self, request, pk=None):
+        """UNDER_FINANCE_REVIEW → SENT_TO_STATION_MANAGER."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = finance_forward_to_station_manager(
+            requisition_id=pk,
+            actor=request.user,
+            comment=serializer.validated_data.get("comment", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="sm_approve")
+    def sm_approve(self, request, pk=None):
+        """SENT_TO_STATION_MANAGER → APPROVED_BY_STATION_MANAGER."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = station_manager_approve(
+            requisition_id=pk,
+            actor=request.user,
+            comment=serializer.validated_data.get("comment", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="sm_decline")
+    def sm_decline(self, request, pk=None):
+        """SENT_TO_STATION_MANAGER → DECLINED_BY_STATION_MANAGER."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = station_manager_decline(
+            requisition_id=pk,
+            actor=request.user,
+            reason=serializer.validated_data.get("reason", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="finance_send_to_director")
+    def finance_send_to_director(self, request, pk=None):
+        """APPROVED_BY_STATION_MANAGER → SENT_TO_DIRECTOR."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = finance_send_to_director(
+            requisition_id=pk,
+            actor=request.user,
+            comment=serializer.validated_data.get("comment", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="director_authorize")
+    def director_authorize_action(self, request, pk=None):
+        """SENT_TO_DIRECTOR → AUTHORIZED. Unlocks payment."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = director_authorize(
+            requisition_id=pk,
+            actor=request.user,
+            comment=serializer.validated_data.get("comment", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="director_decline")
+    def director_decline_action(self, request, pk=None):
+        """SENT_TO_DIRECTOR → DECLINED_BY_DIRECTOR."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = director_decline(
+            requisition_id=pk,
+            actor=request.user,
+            reason=serializer.validated_data.get("reason", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="execute_payment")
+    def execute_payment_action(self, request, pk=None):
+        """AUTHORIZED → PAYMENT_PROCESSED. Only Accountant. Only authorized."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = execute_payment(
+            requisition_id=pk,
+            actor=request.user,
+            payment_reference=serializer.validated_data.get("payment_reference", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"])
+    def close(self, request, pk=None):
+        """PAYMENT_PROCESSED → CLOSED."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = close_requisition(
+            requisition_id=pk,
+            actor=request.user,
+            comment=serializer.validated_data.get("comment", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    # ---------------------------------------------------------------------
+    # COMMENTS + DOCUMENTS
+    # ---------------------------------------------------------------------
+
+    @action(detail=True, methods=["post"], url_path="comment")
+    def add_comment_action(self, request, pk=None):
+        """POST /requisitions/{id}/comment/ — attach a comment."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        comment = add_comment(
+            requisition_id=pk,
+            actor=request.user,
+            body=serializer.validated_data["body"],
+        )
+        return Response(
+            RequisitionCommentSerializer(comment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(
+        detail=True, methods=["post"], url_path="attach_document",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def attach_document_action(self, request, pk=None):
+        """POST /requisitions/{id}/attach_document/ — multipart upload."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        doc = attach_document(
+            requisition_id=pk,
+            actor=request.user,
+            uploaded_file=serializer.validated_data["file"],
+            description=serializer.validated_data.get("description", ""),
+        )
+        return Response(
+            RequisitionDocumentSerializer(doc, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )

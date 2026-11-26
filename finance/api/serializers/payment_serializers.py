@@ -1,0 +1,75 @@
+"""finance/api/serializers/payment_serializers.py"""
+from rest_framework import serializers
+
+from finance.models import Payment
+
+
+class PaymentListSerializer(serializers.ModelSerializer):
+    invoice_reference = serializers.CharField(
+        source="invoice.reference_number", read_only=True,
+    )
+    client_display = serializers.CharField(
+        source="invoice.client.display_name", read_only=True,
+    )
+    method_display = serializers.CharField(source="get_method_display", read_only=True)
+
+    class Meta:
+        model = Payment
+        fields = [
+            "id", "invoice", "invoice_reference", "client_display",
+            "amount", "currency",
+            "method", "method_display",
+            "reference_number",
+            "received_at",
+            "confirmed_at", "receipt_number",
+        ]
+
+
+class PaymentDetailSerializer(serializers.ModelSerializer):
+    invoice_reference = serializers.CharField(
+        source="invoice.reference_number", read_only=True,
+    )
+    client_display = serializers.CharField(
+        source="invoice.client.display_name", read_only=True,
+    )
+    recorded_by_name = serializers.CharField(
+        source="recorded_by.get_full_name", read_only=True,
+    )
+    confirmed_by_name = serializers.CharField(
+        source="confirmed_by.get_full_name", read_only=True,
+    )
+    method_display = serializers.CharField(source="get_method_display", read_only=True)
+    is_confirmed = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = Payment
+        fields = [
+            "id", "invoice", "invoice_reference", "client_display",
+            "amount", "currency",
+            "method", "method_display",
+            "reference_number",
+            "received_at",
+            "recorded_by", "recorded_by_name",
+            "confirmed_by", "confirmed_by_name", "confirmed_at",
+            "receipt_number", "is_confirmed",
+            "notes",
+            "created_at", "updated_at",
+        ]
+        read_only_fields = [
+            "id", "recorded_by", "confirmed_by", "confirmed_at",
+            "receipt_number", "created_at", "updated_at",
+        ]
+
+
+class PaymentCreateSerializer(serializers.Serializer):
+    """Input for record_payment service."""
+    invoice = serializers.UUIDField()
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2)
+    method = serializers.CharField()
+    received_at = serializers.DateTimeField()
+    reference_number = serializers.CharField(required=False, allow_blank=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
+
+
+class PaymentRejectSerializer(serializers.Serializer):
+    reason = serializers.CharField(required=False, allow_blank=True)

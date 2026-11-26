@@ -1,32 +1,26 @@
-"""core/constants/choices.py — TextChoices shared by more than one
-app. A choice used by only one model stays local to that model —
-only promote a choice here once a second app needs the same set."""
+"""core/constants/choices.py — shared TextChoices across modules."""
 from django.db import models
 
 
 class Frequency(models.TextChoices):
-    """Used by clients (program preference) and, later, programs
-    (airtime scheduling) — spec section 2.A / 2.B."""
-
+    """§2.A / §2.B — program and preference frequency."""
     DAILY = "daily", "Daily"
     WEEKLY = "weekly", "Weekly"
     MONTHLY = "monthly", "Monthly"
 
 
 class ApprovalStatus(models.TextChoices):
-    """Used by the programs approval workflow and the requisitions
-    module — spec section 2.E and the Requisition & Payment
-    Authorization Module."""
+    """§2.B — coarse tri-state review result.
 
+    Not used by the requisition lifecycle, which has its own 11-state enum.
+    """
     PENDING = "pending", "Pending"
     APPROVED = "approved", "Approved"
-    DECLINED = "declined", "Declined"
+    REJECTED = "rejected", "Rejected"
 
 
 class PaymentMethod(models.TextChoices):
-    """Used by the finance module (spec section 2.C: Cash, Bank
-    transfer, Mobile money, Cheque)."""
-
+    """§2.C — the four payment methods the station accepts."""
     CASH = "cash", "Cash"
     BANK_TRANSFER = "bank_transfer", "Bank transfer"
     MOBILE_MONEY = "mobile_money", "Mobile money"

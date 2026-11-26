@@ -1,6 +1,4 @@
-"""accounts/models/user_model.py - extends Django's user with the
-department/role linkage every module needs for RBAC and audit
-attribution (spec section 2.D)."""
+"""accounts/models/user_model.py"""
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 
@@ -15,9 +13,26 @@ class User(AbstractUser):
     email = models.EmailField(unique=True)
     employee_id = models.CharField(max_length=20, unique=True, null=True, blank=True)
     phone_number = models.CharField(max_length=20, blank=True, validators=[phone_number_validator])
-    department = models.ForeignKey(Department, related_name="staff", null=True, blank=True, on_delete=models.SET_NULL)
-    role = models.ForeignKey(Role, related_name="users", null=True, blank=True, on_delete=models.SET_NULL)
-    is_active_staff = models.BooleanField(default=True, help_text="Employment status, distinct from is_active (login access).")
+    
+    company = models.ForeignKey(
+        "accounts.Company",
+        related_name="employees",
+        null=True, blank=True, on_delete=models.SET_NULL,
+        help_text="The company this staff member works for."
+    )
+    
+    department = models.ForeignKey(
+        Department, related_name="staff",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    role = models.ForeignKey(
+        Role, related_name="users",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    is_active_staff = models.BooleanField(
+        default=True,
+        help_text="Employment status, distinct from is_active (login access).",
+    )
 
     objects = UserManager()
 
@@ -28,13 +43,9 @@ class User(AbstractUser):
         return self.get_full_name() or self.username
 
     @property
-    def active_role_slugs(self) -> frozenset:
-        """Read by core.permissions role checks. Single-role today -
-        returns a set so multi-role support later is additive, not a
-        breaking change to every permission class."""
-        return frozenset({self.role.name}) if self.role_id else frozenset()
+    def active_role_slugs(self):
+        return frozenset([self.role.name]) if self.role_id else frozenset()
 
     @property
-    def compiled_permissions(self) -> frozenset:
-        """Read by core.permissions.HasPermissionCode and friends."""
+    def compiled_permissions(self):
         return compile_permissions_for_role(self.role)
