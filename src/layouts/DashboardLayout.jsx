@@ -9,15 +9,18 @@
  * - DTL / System Admins see the "System" section (Companies, etc).
  * - Standard branch staff only see operational modules.
  */
+import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import { useAuthStore } from "../features/auth";
+import NotificationBell from "../features/notifications/components/NotificationBell";
 
 
 export default function DashboardLayout() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   // Determine if the logged-in user is a DTL / System Admin
   const isSystemAdmin = user?.is_superuser || user?.role?.name === "admin";

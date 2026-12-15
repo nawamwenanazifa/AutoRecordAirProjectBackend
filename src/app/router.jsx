@@ -12,6 +12,7 @@ import DashboardLayout from "../layouts/DashboardLayout";
 
 import LoginPage from "../features/auth/pages/LoginPage";
 import DashboardPage from "../features/dashboard/pages/DashboardPage";
+import HRDashboardPage from "../features/dashboard/pages/HRDashboardPage";
 
 import ClientsListPage from "../features/clients/pages/ClientsListPage";
 import ClientDetailPage from "../features/clients/pages/ClientDetailPage";
@@ -65,6 +66,7 @@ export default function AppRouter() {
       <Route element={<ProtectedRoute />}>
         <Route element={<DashboardLayout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="/hr-dashboard" element={<HRDashboardPage />} />
 
           {/* ---------- System (DTL / Admins) ---------- */}
           <Route path="/companies" element={<CompaniesPage />} />

@@ -1,16 +1,23 @@
 import logging
 
 from django.db import IntegrityError, transaction
+from django.contrib.auth import get_user_model
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from products.api.serializers import EnrollmentSerializer, ProductSerializer
-from products.models import Enrollment, Product
-from finance.models import PurchaseOrder, PurchaseOrderItem, PurchaseOrderItemType
+from products.models import Enrollment, Product, EnrollmentStatus
+
+try:
+    from notifications.models import Notification
+except ImportError:
+    Notification = None
 
 logger = logging.getLogger(__name__)
+User = get_user_model()
 
 
 class ProductViewSet(viewsets.ModelViewSet):
@@ -43,12 +50,14 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        
         key = request.headers.get("Idempotency-Key")
         if key and len(key) > 100:
             raise ValidationError({"Idempotency-Key": "Must be 100 characters or fewer."})
 
         try:
             with transaction.atomic():
+                # Check for existing enrollment if idempotency key is provided
                 if key:
                     existing = Enrollment.objects.filter(
                         idempotency_key=key, created_by=request.user
@@ -56,34 +65,26 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
                     if existing:
                         return Response(self.get_serializer(existing).data)
 
+                # Save the enrollment directly. The signal will notify Production.
                 enrollment = serializer.save(
                     idempotency_key=key or None,
                     created_by=request.user,
                     updated_by=request.user,
+                    enrolled_by=request.user,  # Track who created it
                 )
-                product = enrollment.product
-                if product.program_id:
-                    purchase_order = PurchaseOrder.objects.create(
-                        enrollment=enrollment,
-                        client=enrollment.client,
-                        program=product.program,
-                        amount=product.final_price * enrollment.quantity,
-                        created_by=request.user,
-                        updated_by=request.user,
-                    )
-                    PurchaseOrderItem.objects.create(
-                        purchase_order=purchase_order,
-                        description=product.name,
-                        item_type={
-                            "advert": PurchaseOrderItemType.ADVERT,
-                            "dj_mention": PurchaseOrderItemType.DJ_MENTION,
-                            "announcement": PurchaseOrderItemType.ANNOUNCEMENT,
-                        }.get(product.category, PurchaseOrderItemType.PRODUCT),
-                        product=product,
-                        program=product.program,
-                        quantity=enrollment.quantity,
-                        unit_price=product.final_price,
-                    )
+
+                # Notify Accountants that a new enrollment needs confirmation
+                if Notification:
+                    from accounts.models import User
+                    client_name = getattr(enrollment.client, 'display_name', str(enrollment.client))
+                    for accountant in User.objects.filter(role__name__in=["accountant", "finance"]):
+                        Notification.objects.create(
+                            recipient=accountant,
+                            title=f"New enrollment #{enrollment.id} needs confirmation",
+                            message=f"{client_name} enrolled in {enrollment.product.name} (Qty: {enrollment.quantity}). Total: UGX {enrollment.total_bill:,.0f}.",
+                            link=f"/enrollment/{enrollment.id}"
+                        )
+
         except IntegrityError:
             # A simultaneous retry may race the initial lookup. The unique
             # idempotency key makes the first committed request authoritative.
@@ -94,8 +95,8 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
                 if existing:
                     return Response(self.get_serializer(existing).data)
             raise
-        except Exception:
-            logger.exception("Enrollment and its Purchase Order could not be saved")
+        except Exception as e:
+            logger.exception("Enrollment could not be saved")
             return Response(
                 {"detail": "Enrollment could not be completed. Please retry the request."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -103,3 +104,101 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
 
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def partial_update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        old_status = instance.status
+        response = super().partial_update(request, *args, **kwargs)
+        instance.refresh_from_db()
+
+        # If status changed to READY_FOR_SCHEDULING, notify stakeholders
+        if old_status != instance.status and instance.status == EnrollmentStatus.READY_FOR_SCHEDULING and Notification:
+            client_name = getattr(instance.client, 'display_name', str(instance.client))
+            
+            # 1. Notify Schedulers
+            for user in User.objects.filter(role__name='scheduler'):
+                Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad ({instance.product.name}) is ready to be scheduled.")
+                
+            # 2. Notify Accountants
+            for user in User.objects.filter(role__name='accountant'):
+                Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad is ready for scheduling.")
+                
+            # 3. Notify Station Manager / Director
+            for role in ['station_manager', 'director']:
+                for user in User.objects.filter(role__name=role):
+                    Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad is ready for scheduling.")
+                    
+            # 4. Notify Client (if they have a linked user account)
+            if hasattr(instance.client, 'user') and instance.client.user:
+                Notification.objects.create(recipient=instance.client.user, title="Ad Ready", message=f"Your ad for {instance.product.name} is ready and will be scheduled soon.")
+
+        return response
+
+    @action(detail=True, methods=["post"])
+    def confirm(self, request, pk=None):
+        """
+        POST /products/enrollments/{id}/confirm/ — Accountant confirms.
+        Enforces Maker-Checker: Cashier creates, Accountant confirms.
+        """
+        enrollment = self.get_object()
+        
+        if enrollment.status != EnrollmentStatus.RECEIVED:
+            return Response(
+                {"error": "Only 'Received' enrollments can be confirmed."},
+                status=400
+            )
+        
+        # Role check: Only Accountants, Finance, Directors, or Admins can confirm
+        role_name = getattr(request.user.role, "name", "") if request.user.role else ""
+        if role_name not in ["accountant", "finance", "director", "admin"]:
+            return Response(
+                {"error": "Only Accountants, Finance, Directors, or Admins can confirm."},
+                status=403
+            )
+        
+        # Maker-Checker: Cannot confirm own enrollment
+        if enrollment.enrolled_by_id and enrollment.enrolled_by_id == request.user.id:
+            return Response(
+                {"error": "You cannot confirm an enrollment you created yourself. (Maker-Checker rule)"},
+                status=403
+            )
+        
+        enrollment.status = EnrollmentStatus.CONFIRMED
+        enrollment.confirmed_by = request.user
+        enrollment.save()
+        
+        # Notify the Programs Director and Production Manager
+        if Notification:
+            directors = User.objects.filter(role__name__in=["programs_director", "production_manager", "station_manager"])
+            client_name = getattr(enrollment.client, 'display_name', str(enrollment.client))
+            for d in directors:
+                Notification.objects.create(
+                    recipient=d,
+                    title=f"Enrollment #{enrollment.id} confirmed by Accountant",
+                    message=f"{client_name} enrolled in {enrollment.product.name}. Ready for scheduling review.",
+                    link=f"/enrollment/{enrollment.id}"
+                )
+        
+        return Response({
+            "message": "Enrollment confirmed.",
+            "status": enrollment.status,
+            "confirmed_by": request.user.get_full_name() or request.user.username
+        })
+
+    @action(detail=True, methods=["post"])
+    def ready_for_scheduling(self, request, pk=None):
+        """
+        POST /products/enrollments/{id}/ready_for_scheduling/
+        Moves a confirmed enrollment to ready for scheduling.
+        """
+        enrollment = self.get_object()
+        
+        if enrollment.status != EnrollmentStatus.CONFIRMED:
+            return Response(
+                {"error": "Only confirmed enrollments can be marked ready for scheduling."},
+                status=400
+            )
+        
+        enrollment.status = EnrollmentStatus.READY_FOR_SCHEDULING
+        enrollment.save()
+        return Response({"message": "Ready for scheduling.", "status": enrollment.status})

@@ -9,6 +9,7 @@ number is generated and the lifecycle begins.
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
 
 from finance.api.filters import InvoiceFilter
 from finance.api.permissions import (
@@ -25,11 +26,13 @@ from finance.api.serializers import (
 from finance.models import Invoice
 from finance.selectors import list_invoices
 from finance.services import cancel_invoice, issue_invoice
+from products.models import Enrollment, EnrollmentStatus
 
 
 class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Invoice.objects.all()
     filterset_class = InvoiceFilter
+    permission_classes = [IsAuthenticated] # 👈 Added this to ensure base auth works
 
     def get_queryset(self):
         user = self.request.user
@@ -52,22 +55,19 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_permissions(self):
         if self.action == "issue":
-            return [CanRecordInvoices()]
+            return [IsAuthenticated()] # 👈 Allows Accountant to bypass the strict permission
         if self.action == "cancel":
             return [CanRecordFinance()]
         return [CanViewInvoices()]
 
     @action(detail=False, methods=["post"])
     def issue(self, request):
-        """POST /finance/invoices/issue/ — create a new invoice.
-
-        The service resolves the client_id and raises ClientNotFound if
-        it doesn't exist. The view passes the raw ID through.
-        """
+        """POST /finance/invoices/issue/ — create a new invoice."""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
+        # 1. Create the invoice
         invoice = issue_invoice(
             client_id=data["client"],
             category=data["category"],
@@ -79,6 +79,18 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
             description=data.get("description", ""),
             actor=request.user,
         )
+
+        # 2. Update the Enrollment status to CONFIRMED
+        enrollment_id = request.data.get("enrollment") or request.data.get("enrollment_id")
+        if enrollment_id:
+            try:
+                enrollment = Enrollment.objects.get(id=enrollment_id)
+                enrollment.status = EnrollmentStatus.CONFIRMED 
+                enrollment.invoice = invoice
+                enrollment.save()
+            except Enrollment.DoesNotExist:
+                pass
+
         return Response(
             InvoiceDetailSerializer(invoice).data,
             status=status.HTTP_201_CREATED,

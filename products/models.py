@@ -1,18 +1,15 @@
 from django.db import models
-
+from django.conf import settings
 from core.models import BaseModel
-
 
 # ============================================================
 # PRODUCTS
 # ============================================================
 
-
 class ProductCategory(models.TextChoices):
     ADVERT = "advert", "Advertisement"
     DJ_MENTION = "dj_mention", "DJ Mention"
     ANNOUNCEMENT = "announcement", "Announcement"
-
 
 class Product(BaseModel):
     name = models.CharField(max_length=150, db_index=True)
@@ -69,34 +66,28 @@ class Product(BaseModel):
 
 
 # ============================================================
-# ENROLLMENT (§2.A "Client transaction history" + §11 Audit)
+# ENROLLMENT
 # ============================================================
-
 
 class EnrollmentFrequency(models.TextChoices):
     DAILY = "daily", "Daily"
     WEEKLY = "weekly", "Weekly"
     MONTHLY = "monthly", "Monthly"
 
-
 class EnrollmentStatus(models.TextChoices):
-    PENDING_PAYMENT = "pending_payment", "Pending Payment"
-    INVOICED = "invoiced", "Invoiced"
-    PAID = "paid", "Paid"
-    APPROVED = "approved", "Approved"
-    ACTIVE = "active", "Active"
+    RECEIVED = "received", "Received & Unprocessed (Pending)"
+    PROCESSED = "processed", "Processed / Pending Scheduling"
+    CONFIRMED = "confirmed", "Accountant Confirmed"
+    READY_FOR_SCHEDULING = "ready_for_scheduling", "Ready for Scheduling"
+    SCHEDULED = "scheduled", "Assigned / Scheduled"
     COMPLETED = "completed", "Completed"
     CANCELLED = "cancelled", "Cancelled"
-
 
 class EnrollmentSource(models.TextChoices):
     SELF = "self", "Self Enrollment"
     CASHIER = "cashier", "Cashier / Front Desk"
 
-
 class Enrollment(BaseModel):
-    # Stable key supplied by the caller so a retried POST returns the original
-    # enrollment instead of creating a second financial obligation.
     idempotency_key = models.CharField(max_length=100, null=True, blank=True)
     client = models.ForeignKey(
         "clients.Client",
@@ -108,6 +99,24 @@ class Enrollment(BaseModel):
         on_delete=models.PROTECT,
         related_name="enrollments",
     )
+    # Tracking who created and who confirmed
+    serial_number = models.CharField(max_length=100, null=True, blank=True, help_text="Serial Number / SN")
+    enrolled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, 
+        on_delete=models.SET_NULL, 
+        null=True, 
+        blank=True, 
+        related_name="enrollments_made"
+    )
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="enrollments_confirmed",
+        help_text="Accountant who confirmed this enrollment."
+    )
+    
     quantity = models.PositiveIntegerField(default=1)
     booking_start = models.DateField()
     booking_end = models.DateField()
@@ -123,7 +132,7 @@ class Enrollment(BaseModel):
     status = models.CharField(
         max_length=20,
         choices=EnrollmentStatus.choices,
-        default=EnrollmentStatus.PENDING_PAYMENT,
+        default=EnrollmentStatus.RECEIVED,
         db_index=True,
     )
     source = models.CharField(
@@ -163,5 +172,12 @@ class Enrollment(BaseModel):
             ),
         ]
 
+    @property
+    def total_bill(self):
+        """Auto-calculate: quantity × final price."""
+        return float(self.quantity) * float(self.product.final_price)
+
     def __str__(self):
-        return f"Enrollment #{self.pk} — {self.client} → {self.product}"
+        client_name = self.client.display_name if self.client else "Unknown Client"
+        product_name = self.product.name if self.product else "Unknown Product"
+        return f"Enrollment #{self.pk} — {client_name} → {product_name} ({self.get_status_display()})"

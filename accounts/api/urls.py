@@ -16,6 +16,7 @@ from accounts.api.views import (
     RoleViewSet,
     UserViewSet,
 )
+from accounts.api.views.permission_views import UserPermissionViewSet
 
 router = DefaultRouter()
 router.register("users", UserViewSet, basename="user")
@@ -28,5 +29,12 @@ urlpatterns = [
     path("auth/login/", TokenObtainPairView.as_view(), name="token-obtain-pair"),
     path("auth/login/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
     path("auth/me/", MeView.as_view(), name="me"),
+    
+    # Granular Permissions
+    path("permissions/", UserPermissionViewSet.as_view({"get": "list"})),
+    path("permissions/toggle/", UserPermissionViewSet.as_view({"post": "toggle"})),
+    path("permissions/user/<int:user_id>/", UserPermissionViewSet.as_view({"get": "user_permissions"})),
+    path("permissions/catalog/", UserPermissionViewSet.as_view({"get": "catalog"})),
+    
     path("", include(router.urls)),
 ]

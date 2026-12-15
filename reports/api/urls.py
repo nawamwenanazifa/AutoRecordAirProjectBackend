@@ -16,10 +16,15 @@ from reports.api.views import (
     OperationalReportsViewSet,
     RequisitionReportsViewSet,
 )
+from reports.api.views.operational_views import DashboardStatsView, DashboardAnalyticsView
 
 router = DefaultRouter()
 router.register("operational", OperationalReportsViewSet, basename="report-operational")
 router.register("financial", FinancialReportsViewSet, basename="report-financial")
 router.register("requisitions", RequisitionReportsViewSet, basename="report-requisition")
 
-urlpatterns = [path("", include(router.urls))]
+urlpatterns = [
+    path("", include(router.urls)),
+    path("dashboard-stats/", DashboardStatsView.as_view(), name="dashboard-stats"),
+    path("dashboard-analytics/", DashboardAnalyticsView.as_view(), name="dashboard-analytics"),
+]

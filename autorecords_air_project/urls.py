@@ -1,9 +1,11 @@
 """autorecords_air_project/urls.py"""
 from django.contrib import admin
 from django.urls import include, path
+from dashboard_approvals import DashboardApprovalsView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/v1/dashboard/approvals/", DashboardApprovalsView.as_view(), name="dashboard-approvals"),
 
     path("api/v1/", include("accounts.api.urls")),
     path("api/v1/clients/", include("clients.api.urls")),

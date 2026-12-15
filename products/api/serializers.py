@@ -38,19 +38,39 @@ class ProductSerializer(serializers.ModelSerializer):
 
 
 class EnrollmentSerializer(serializers.ModelSerializer):
+    client_id = serializers.CharField(
+        source="client.id",
+        read_only=True,
+    )
     client_display = serializers.CharField(
         source="client.display_name",
+        read_only=True,
+    )
+    client_code = serializers.CharField(
+        source="client.client_code",
         read_only=True,
     )
     product_name = serializers.CharField(
         source="product.name",
         read_only=True,
     )
-    # Changed from product.price to product.final_price
     product_price = serializers.DecimalField(
         source="product.final_price", 
         max_digits=12,
         decimal_places=2,
+        read_only=True,
+    )
+    total_bill = serializers.ReadOnlyField()
+    status_display = serializers.CharField(
+        source="get_status_display",
+        read_only=True,
+    )
+    enrolled_by_name = serializers.CharField(
+        source="enrolled_by.get_full_name",
+        read_only=True,
+    )
+    confirmed_by_name = serializers.CharField(
+        source="confirmed_by.get_full_name",
         read_only=True,
     )
     purchase_order_id = serializers.UUIDField(
@@ -62,10 +82,15 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "client",
+            "client_id",
             "client_display",
+            "client_code",
             "product",
             "product_name",
             "product_price",
+            "total_bill",
+            "enrolled_by_name",
+            "confirmed_by_name",
             "purchase_order_id",
             "quantity",
             "booking_start",
@@ -73,9 +98,11 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "frequency",
             "times",
             "status",
+            "status_display",
             "source",
             "invoice",
             "notes",
+            "serial_number",
             "created_at",
         ]
         read_only_fields = ["id", "created_at", "invoice"]
