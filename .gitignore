@@ -46,3 +46,6 @@ staticfiles/
 
 .DS_Store
 Thumbs.db
+
+# Runtime files
+var/

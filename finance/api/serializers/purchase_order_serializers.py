@@ -67,4 +67,10 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
             "manager_authorized", "director_authorized", 
             "supporting_document", "created_at", "updated_at", "prepared_by", "items",
         ]
-        read_only_fields = ["id", "po_number", "created_at", "updated_at", "prepared_by", "items"]
+        # Workflow fields only change through the PO actions (approve_cash,
+        # generate_invoice, authorize, receive_payment, reject).
+        read_only_fields = [
+            "id", "po_number", "created_at", "updated_at", "prepared_by", "items",
+            "status", "payment_method", "accountant_notes",
+            "manager_authorized", "director_authorized",
+        ]

@@ -112,10 +112,6 @@ class RequisitionCreateSerializer(serializers.Serializer):
     currency = serializers.CharField(required=False, default="UGX")
     department = serializers.UUIDField(required=False, allow_null=True)
     budget_line = serializers.CharField(required=False, allow_blank=True)
-    requester = serializers.UUIDField(
-        required=False, allow_null=True,
-        help_text="Optional — HR Officer may create on behalf of another user.",
-    )
 
 
 class RequisitionUpdateDraftSerializer(serializers.Serializer):

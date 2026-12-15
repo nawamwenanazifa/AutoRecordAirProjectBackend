@@ -22,6 +22,11 @@ STATION_PHONES = env.list("STATION_PHONES", default=["0200907907", "0393216518",
 STATION_EMAILS = env.list("STATION_EMAILS", default=["news@busogaone.com", "admin@busogaone.com"])
 STATION_WEBSITE = env("STATION_WEBSITE", default="www.busogaone.com")
 
+# Notifications (§8): in-app always; email when enabled and the user has an address.
+NOTIFICATIONS_EMAIL_ENABLED = env.bool("NOTIFICATIONS_EMAIL_ENABLED", default=False)
+FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="AutoRecords Air <no-reply@autorecords.local>")
+
 # ============================================================
 # CORE SECURITY
 # ============================================================
@@ -46,6 +51,7 @@ DJANGO_APPS = [
 THIRD_PARTY_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",  # needed for BLACKLIST_AFTER_ROTATION and logout
     "corsheaders",
     "django_filters",
     "drf_spectacular",

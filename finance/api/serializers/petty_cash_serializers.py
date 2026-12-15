@@ -5,7 +5,7 @@ class PettyCashTransactionSerializer(serializers.ModelSerializer):
     class Meta:
         model = PettyCashTransaction
         fields = ["id", "fund", "date", "amount", "description", "is_replenishment", "receipt", "created_at"]
-        read_only_fields = ["id", "created_at"]
+        read_only_fields = ["id", "created_at", "fund", "is_replenishment"]
 
 class PettyCashFundSerializer(serializers.ModelSerializer):
     custodian_name = serializers.CharField(source="custodian.get_full_name", read_only=True)

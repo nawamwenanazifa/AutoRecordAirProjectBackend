@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import logging
 
+from django.db import transaction
 from django.utils import timezone
 
 from core.services.audit import record_audit_log
@@ -98,18 +99,52 @@ def register_finance_reservation_hook(fn):
     _finance_reservation_hook = fn
 
 
+_budget_checker = None
+_payment_recorded_hook = None
+
+
+def register_budget_checker(fn):
+    """Install Finance's budget validation (§8). Called by Finance at ready().
+
+    Expected signature: ``fn(*, requisition, actor)``; raises a
+    BusinessRuleViolation when the amount does not fit the budget.
+    Unlike the notification hook, its errors are NOT swallowed: an
+    approval that fails the budget check must not happen.
+    """
+    global _budget_checker
+    _budget_checker = fn
+
+
+def register_payment_recorded_hook(fn):
+    """Install Finance's expense-ledger writer (§9). Called at ready().
+
+    Expected signature: ``fn(*, requisition, actor)``. Runs inside the
+    payment transaction: if it fails, the payment is not recorded.
+    """
+    global _payment_recorded_hook
+    _payment_recorded_hook = fn
+
+
+def _check_budget(*, requisition, actor):
+    if _budget_checker is not None:
+        _budget_checker(requisition=requisition, actor=actor)
+
+
 def _notify(*, requisition, previous_status, new_status, actor, extra=None):
     """Fire the notification hook if one is registered. Never raises."""
     if _notification_hook is None:
         return
     try:
-        _notification_hook(
-            requisition=requisition,
-            previous_status=previous_status,
-            new_status=new_status,
-            actor=actor,
-            extra=extra or {},
-        )
+        # Savepoint: a failing notification must not poison the
+        # surrounding transaction (the transition itself still commits).
+        with transaction.atomic():
+            _notification_hook(
+                requisition=requisition,
+                previous_status=previous_status,
+                new_status=new_status,
+                actor=actor,
+                extra=extra or {},
+            )
     except Exception:  # noqa: BLE001
         # A failed notification must not roll back the workflow. Log
         # and continue — the state change already succeeded and the
@@ -136,12 +171,13 @@ def _reserve_in_finance(*, requisition, actor):
 # =============================================================================
 
 def _get_requisition(requisition_id):
-    """Fetch a live requisition or raise RequisitionNotFound.
+    """Fetch and row-lock a live requisition, or raise RequisitionNotFound.
 
-    Soft-deleted requisitions are invisible to `.objects`, so a
-    soft-deleted id behaves like a missing id — the caller sees a 404.
+    Every transition runs inside ``transaction.atomic`` and locks the
+    row first, so two approvers (or a double click) cannot apply the
+    same step twice or interleave half-written history.
     """
-    req = Requisition.objects.filter(pk=requisition_id).first()
+    req = Requisition.objects.select_for_update().filter(pk=requisition_id).first()
     if req is None:
         raise RequisitionNotFound()
     return req
@@ -164,10 +200,12 @@ def _assert_status(requisition, expected):
     this before doing anything else, which means a request to advance
     a requisition from any state other than its designated predecessor
     fails before any side effects run."""
-    if requisition.status != expected:
+    allowed = expected if isinstance(expected, (set, frozenset, tuple, list)) else {expected}
+    if requisition.status not in allowed:
+        expected_text = "' or '".join(sorted(str(a) for a in allowed))
         raise InvalidTransition(
             message=(
-                f"Expected status '{expected}', found "
+                f"Expected status '{expected_text}', found "
                 f"'{requisition.status}'."
             ),
         )
@@ -238,6 +276,7 @@ def _transition(*, requisition, actor, new_status, action, reason="", extra=None
 # after this point is an approval or a payment execution.
 # =============================================================================
 
+@transaction.atomic
 def submit_requisition(*, requisition_id, actor):
     """DRAFT → SUBMITTED (§3 step 1).
 
@@ -279,6 +318,7 @@ def submit_requisition(*, requisition_id, actor):
 # requisition, and the timeline view can render each handoff.
 # =============================================================================
 
+@transaction.atomic
 def finance_receive(*, requisition_id, actor):
     """SUBMITTED → UNDER_FINANCE_REVIEW (§3 step 2).
 
@@ -307,6 +347,7 @@ def finance_receive(*, requisition_id, actor):
     )
 
 
+@transaction.atomic
 def finance_forward_to_station_manager(*, requisition_id, actor, comment=""):
     """UNDER_FINANCE_REVIEW → SENT_TO_STATION_MANAGER (§3 step 3).
 
@@ -315,7 +356,12 @@ def finance_forward_to_station_manager(*, requisition_id, actor, comment=""):
     history row, so the timeline reads as a conversation.
     """
     req = _get_requisition(requisition_id)
-    _assert_status(req, RequisitionStatus.UNDER_FINANCE_REVIEW)
+    # Also from DECLINED_BY_STATION_MANAGER: a declined requisition is
+    # returned to Finance, who may send it up again with a new comment.
+    _assert_status(req, {
+        RequisitionStatus.UNDER_FINANCE_REVIEW,
+        RequisitionStatus.DECLINED_BY_STATION_MANAGER,
+    })
     _assert_actor_not_requester(req, actor)
 
     return _transition(
@@ -335,11 +381,13 @@ def finance_forward_to_station_manager(*, requisition_id, actor, comment=""):
 # the requisition so the detail view shows who decided.
 # =============================================================================
 
+@transaction.atomic
 def station_manager_approve(*, requisition_id, actor, comment=""):
     """SENT_TO_STATION_MANAGER → APPROVED_BY_STATION_MANAGER (§3 step 4)."""
     req = _get_requisition(requisition_id)
     _assert_status(req, RequisitionStatus.SENT_TO_STATION_MANAGER)
     _assert_actor_not_requester(req, actor)
+    _check_budget(requisition=req, actor=actor)
 
     req.station_manager = actor
     req.sm_decided_at = timezone.now()
@@ -356,12 +404,12 @@ def station_manager_approve(*, requisition_id, actor, comment=""):
     )
 
 
+@transaction.atomic
 def station_manager_decline(*, requisition_id, actor, reason):
     """SENT_TO_STATION_MANAGER → DECLINED_BY_STATION_MANAGER (§3 step 4).
 
-    Declining is the end of the line for this requisition — no further
-    transitions. If the requester wants to try again, they create a new
-    requisition.
+    The requisition is returned to Finance (spec §3), which may forward
+    it to the Station Manager again or close it.
     """
     # A decline is a substantive decision; a reason is mandatory so
     # the requestor knows what to change next time.
@@ -401,10 +449,15 @@ def station_manager_decline(*, requisition_id, actor, reason):
 # Finance ... Finance reviews again" language.
 # =============================================================================
 
+@transaction.atomic
 def finance_send_to_director(*, requisition_id, actor, comment=""):
     """APPROVED_BY_STATION_MANAGER → SENT_TO_DIRECTOR (§3 step 4 continued)."""
     req = _get_requisition(requisition_id)
-    _assert_status(req, RequisitionStatus.APPROVED_BY_STATION_MANAGER)
+    # Also from DECLINED_BY_DIRECTOR (returned to Finance, spec §3).
+    _assert_status(req, {
+        RequisitionStatus.APPROVED_BY_STATION_MANAGER,
+        RequisitionStatus.DECLINED_BY_DIRECTOR,
+    })
     _assert_actor_not_requester(req, actor)
 
     return _transition(
@@ -423,6 +476,7 @@ def finance_send_to_director(*, requisition_id, actor, comment=""):
 # be executed. This is the spec's most consequential rule (§1).
 # =============================================================================
 
+@transaction.atomic
 def director_authorize(*, requisition_id, actor, comment=""):
     """SENT_TO_DIRECTOR → AUTHORIZED (§3 step 5).
 
@@ -434,6 +488,7 @@ def director_authorize(*, requisition_id, actor, comment=""):
     req = _get_requisition(requisition_id)
     _assert_status(req, RequisitionStatus.SENT_TO_DIRECTOR)
     _assert_actor_not_requester(req, actor)
+    _check_budget(requisition=req, actor=actor)
 
     req.director = actor
     req.director_decided_at = timezone.now()
@@ -456,11 +511,12 @@ def director_authorize(*, requisition_id, actor, comment=""):
     return req
 
 
+@transaction.atomic
 def director_decline(*, requisition_id, actor, reason):
     """SENT_TO_DIRECTOR → DECLINED_BY_DIRECTOR (§3 step 5).
 
-    Terminal. The requisition never reaches AUTHORIZED, so payment can
-    never be executed against it.
+    Returned to Finance (spec §3), which may send it to the Director
+    again or close it. Until then payment cannot be executed.
     """
     if not reason or not reason.strip():
         from core.exceptions import BusinessRuleViolation
@@ -497,6 +553,7 @@ def director_decline(*, requisition_id, actor, reason):
 # code.
 # =============================================================================
 
+@transaction.atomic
 def execute_payment(*, requisition_id, actor, payment_reference):
     """AUTHORIZED → PAYMENT_PROCESSED (§3 step 6).
 
@@ -517,6 +574,12 @@ def execute_payment(*, requisition_id, actor, payment_reference):
         raise RequisitionNotAuthorized()
 
     _assert_actor_not_requester(req, actor)
+    if not (payment_reference or "").strip():
+        from core.exceptions import BusinessRuleViolation
+        raise BusinessRuleViolation(
+            message="A payment reference (cheque, transfer or receipt number) is required.",
+            code="REQUISITION_PAYMENT_REFERENCE_REQUIRED",
+        )
 
     req.payment_executed_by = actor
     req.payment_processed_at = timezone.now()
@@ -526,13 +589,16 @@ def execute_payment(*, requisition_id, actor, payment_reference):
         "payment_reference", "updated_at",
     ])
 
-    return _transition(
+    req = _transition(
         requisition=req,
         actor=actor,
         new_status=RequisitionStatus.PAYMENT_PROCESSED,
         action=RequisitionAction.PAYMENT_EXECUTED,
         extra={"payment_reference": payment_reference},
     )
+    if _payment_recorded_hook is not None:
+        _payment_recorded_hook(requisition=req, actor=actor)
+    return req
 
 
 # =============================================================================
@@ -542,6 +608,7 @@ def execute_payment(*, requisition_id, actor, payment_reference):
 # needing attention; it stays in the DB forever for reporting.
 # =============================================================================
 
+@transaction.atomic
 def close_requisition(*, requisition_id, actor, comment=""):
     """PAYMENT_PROCESSED → CLOSED (§3 step 6 final).
 
@@ -550,7 +617,13 @@ def close_requisition(*, requisition_id, actor, comment=""):
     Officer doesn't block closure.
     """
     req = _get_requisition(requisition_id)
-    _assert_status(req, RequisitionStatus.PAYMENT_PROCESSED)
+    # Finance also closes a requisition that was declined and will not
+    # go forward again.
+    _assert_status(req, {
+        RequisitionStatus.PAYMENT_PROCESSED,
+        RequisitionStatus.DECLINED_BY_STATION_MANAGER,
+        RequisitionStatus.DECLINED_BY_DIRECTOR,
+    })
 
     req.closed_at = timezone.now()
     req.save(update_fields=["closed_at", "updated_at"])
@@ -572,8 +645,10 @@ __all__ = [
     "finance_forward_to_station_manager",
     "finance_receive",
     "finance_send_to_director",
+    "register_budget_checker",
     "register_finance_reservation_hook",
     "register_notification_hook",
+    "register_payment_recorded_hook",
     "station_manager_approve",
     "station_manager_decline",
     "submit_requisition",

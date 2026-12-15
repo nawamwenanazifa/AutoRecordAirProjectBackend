@@ -30,3 +30,21 @@ class StaffActivityLogSerializer(serializers.ModelSerializer):
             "created_at"
         ]
         read_only_fields = ["id", "created_at"]
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        from core.models import AuditLog
+
+        model = AuditLog
+        fields = [
+            "id",
+            "created_at",
+            "actor",
+            "actor_repr",
+            "actor_role",
+            "action",
+            "entity",
+            "entity_id",
+            "extra",
+        ]
+        read_only_fields = fields

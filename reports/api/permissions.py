@@ -2,21 +2,14 @@
 reports/api/permissions.py
 ==========================
 Permission classes for the Reports module.
+
+Financial reports are limited to Finance and senior management (§2.C,
+§4 "Finance: generate reports"); operational reports to management.
 """
-from rest_framework.permissions import BasePermission
+from core.constants.roles.role_groups import FINANCE_VIEWERS, OPERATIONAL_REPORT_VIEWERS
+from core.permissions import RoleRequired
 
+CanViewFinancialReports = RoleRequired(FINANCE_VIEWERS)
+CanViewOperationalReports = RoleRequired(OPERATIONAL_REPORT_VIEWERS)
 
-class CanViewFinancialReports(BasePermission):
-    """
-    Allows access to financial reports (invoices, payments, expenses, etc.).
-    """
-    def has_permission(self, request, view):
-        return request.user and request.user.is_authenticated
-
-
-class CanViewOperationalReports(BasePermission):
-    """
-    Allows access to operational reports (programs, airtime, staff).
-    """
-    def has_permission(self, request, view):
-        return request.user and request.user.is_authenticated
+__all__ = ["CanViewFinancialReports", "CanViewOperationalReports"]

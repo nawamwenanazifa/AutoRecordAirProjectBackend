@@ -1,0 +1,15 @@
+# Runtime
+Django>=6.1,<6.2
+djangorestframework>=3.18,<3.19
+djangorestframework-simplejwt>=5.5,<6
+django-cors-headers>=4.9,<5
+django-filter>=26.2
+drf-spectacular>=0.30,<0.31
+django-environ>=0.14,<0.15
+reportlab>=5.1,<6
+
+# Production
+psycopg[binary]>=3.2,<4
+whitenoise>=6.9,<7
+gunicorn>=23,<24
+sentry-sdk>=2.20,<3

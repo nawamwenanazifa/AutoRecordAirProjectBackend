@@ -39,6 +39,13 @@ class Invoice(BaseModel):
         blank=True, default="",
         help_text="What the client is being billed for.",
     )
+    # Optional: the program this invoice pays for. Drives "revenue by
+    # program" (§2.C) and lets the airing gate match a slot to the
+    # invoice for its own program.
+    program = models.ForeignKey(
+        "programs.Program", related_name="invoices",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
 
     # --- Money --------------------------------------------------------------
     amount = models.DecimalField(max_digits=14, decimal_places=2)

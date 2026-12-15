@@ -35,6 +35,7 @@ from core.constants.roles.roles import (
     NEWS_EDITOR,
     PRESENTER,
     PRODUCER,
+    PRODUCTION_MANAGER,
     PROGRAMS_DIRECTOR,
     RECEPTION,
     REPORTER,
@@ -169,6 +170,35 @@ FRONT_DESK = frozenset({RECEPTION, ADMIN})
 READ_ONLY = frozenset({PRESENTER})
 
 
+# --- Requisition workflow, one group per step (Requisition spec §2, §5) ------
+# Kept deliberately narrow: each step belongs to the department the spec
+# names, so no role can walk a requisition through two levels.
+REQUISITION_FINANCE_REVIEWERS = frozenset({FINANCE, FINANCE_MANAGER})
+REQUISITION_SM_APPROVERS = frozenset({STATION_MANAGER})
+REQUISITION_DIRECTOR_AUTHORIZERS = frozenset({DIRECTOR})
+REQUISITION_PAYMENT_EXECUTORS = frozenset({ACCOUNTANT, FINANCE_MANAGER})
+
+# --- Finance desk ----------------------------------------------------------------
+# Day-to-day finance writers (invoices, expenses, refunds, POs, petty cash).
+FINANCE_DESK = frozenset({FINANCE, FINANCE_MANAGER, ACCOUNTANT})
+# Who may authorize money leaving the station (refunds, POs, petty cash top-ups).
+FINANCE_AUTHORIZERS = frozenset({FINANCE_MANAGER, STATION_MANAGER, DIRECTOR})
+# Who may read financial reports and the money tables.
+FINANCE_VIEWERS = FINANCIAL_REVIEWERS
+# Who may read operational reports.
+OPERATIONAL_REPORT_VIEWERS = MANAGEMENT | FINANCE_VIEWERS | {PRODUCER, PRODUCTION_MANAGER}
+# Client-facing desk: register clients, book products, raise invoices (§4 Reception).
+CLIENT_DESK = frozenset({RECEPTION, SALES_MANAGER, MARKETING_OFFICER}) | FINANCE_DESK | EXECUTIVE
+# Who may change a client's status (suspend / blacklist / reactivate).
+CLIENT_STATUS_AUTHORITIES = frozenset({STATION_MANAGER, DIRECTOR, FINANCE_MANAGER, SALES_MANAGER})
+# Who may look clients up (front desk, finance, programs, management).
+CLIENT_VIEWERS = CLIENT_DESK | FINANCE_VIEWERS | PROGRAM_AUTHORITIES | {PRODUCER, PRODUCTION_MANAGER}
+# Who may read the audit trail (§11 audit readiness).
+AUDIT_VIEWERS = EXECUTIVE | {FINANCE_MANAGER}
+# System configuration (departments, branches, permission overrides).
+SYSTEM_ADMINS = frozenset({ADMIN, DIRECTOR})
+
+
 # =============================================================================
 # PUBLIC EXPORTS
 # =============================================================================
@@ -190,4 +220,18 @@ __all__ = [
     "SUPPORT",
     "FRONT_DESK",
     "READ_ONLY",
+    # Workflow steps / desks
+    "REQUISITION_FINANCE_REVIEWERS",
+    "REQUISITION_SM_APPROVERS",
+    "REQUISITION_DIRECTOR_AUTHORIZERS",
+    "REQUISITION_PAYMENT_EXECUTORS",
+    "FINANCE_DESK",
+    "FINANCE_AUTHORIZERS",
+    "FINANCE_VIEWERS",
+    "OPERATIONAL_REPORT_VIEWERS",
+    "CLIENT_DESK",
+    "CLIENT_STATUS_AUTHORITIES",
+    "SYSTEM_ADMINS",
+    "AUDIT_VIEWERS",
+    "CLIENT_VIEWERS",
 ]

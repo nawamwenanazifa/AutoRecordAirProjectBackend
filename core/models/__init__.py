@@ -8,3 +8,4 @@ from core.models.abstract_models import (  # noqa: F401
     TimeStampedModel,
     UUIDModel,
 )
+from core.models.audit_log_model import AuditLog, AuditLogImmutable  # noqa: F401

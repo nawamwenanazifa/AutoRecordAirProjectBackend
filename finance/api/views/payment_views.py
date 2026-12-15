@@ -8,12 +8,11 @@ scheduled airtime eligible to be booked.
 """
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from core.utils.pdf_generator import generate_payment_receipt_pdf
 from finance.api.filters import PaymentFilter
-from finance.api.permissions import CanConfirmPayment, CanRecordFinance, CanViewFinance
+from finance.api.permissions import CanConfirmPayment, CanRecordPayment, CanViewFinance, CanViewInvoices
 from finance.api.serializers import (
     PaymentCreateSerializer,
     PaymentDetailSerializer,
@@ -43,9 +42,12 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_permissions(self):
         if self.action == "record":
-            return [CanRecordFinance()]
+            return [CanRecordPayment()]
         if self.action in {"confirm", "reject"}:
             return [CanConfirmPayment()]
+        if self.action in {"receipts", "download_receipt"}:
+            # The front desk hands receipts to clients.
+            return [CanViewInvoices()]
         return [CanViewFinance()]
 
     @action(detail=False, methods=["post"])
@@ -96,5 +98,12 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=["get"])
     def receipts(self, request):
         """GET /finance/payments/receipts/ — List all payments with receipts."""
-        receipts = Payment.objects.filter(is_deleted=False, confirmed_at__isnull=False).order_by('-confirmed_at')
+        receipts = (
+            Payment.objects.filter(is_deleted=False, confirmed_at__isnull=False)
+            .select_related("invoice", "invoice__client")
+            .order_by("-confirmed_at")
+        )
+        page = self.paginate_queryset(receipts)
+        if page is not None:
+            return self.get_paginated_response(PaymentListSerializer(page, many=True).data)
         return Response(PaymentListSerializer(receipts, many=True).data)

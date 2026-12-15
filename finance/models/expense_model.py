@@ -36,6 +36,15 @@ class Expense(BaseModel):
         null=True, blank=True, on_delete=models.SET_NULL,
     )
 
+    # --- Source -------------------------------------------------------------
+    # Set when the expense was created by paying a requisition
+    # (Requisition spec §9: "When payment is processed: recorded in
+    # expense ledger").
+    requisition = models.OneToOneField(
+        "requisitions.Requisition", related_name="expense",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+
     # --- Who recorded it ----------------------------------------------------
     recorded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, related_name="expenses_recorded",

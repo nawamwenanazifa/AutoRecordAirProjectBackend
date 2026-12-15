@@ -1,42 +1,79 @@
-from django.db.models.signals import post_save
-from django.dispatch import receiver
-from requisitions.models import Requisition
-from accounts.models import User
-from notifications.models import Notification
+"""
+notifications/signals.py
+========================
+Requisition workflow notifications (Requisition spec §7).
 
-def notify_role(role_name, title, message, link):
-    users = User.objects.filter(role__name=role_name)
-    for user in users:
-        Notification.objects.create(
-            recipient=user,
-            title=title,
-            message=message,
-            link=link
-        )
+Installed as the workflow's notification hook at NotificationsConfig.ready(),
+so it fires exactly once per status change (the old post_save signal
+fired on every save of the row, which sent duplicates).
 
-@receiver(post_save, sender=Requisition)
-def requisition_status_changed(sender, instance, created, **kwargs):
-    if created:
-        return
+    submitted                   → Finance
+    sent to Station Manager     → Station Manager
+    declined (SM or Director)   → Finance and the requester
+    approved by Station Manager → Finance (to send to the Director)
+    sent to Director            → Director
+    authorized                  → Accountant
+    payment processed           → requester
+    closed                      → requester
+"""
+from core.constants.roles.roles import (
+    ACCOUNTANT,
+    DIRECTOR,
+    FINANCE,
+    FINANCE_MANAGER,
+    STATION_MANAGER,
+)
+from notifications.constants import NotificationCategory, NotificationPriority
+from notifications.services import notify_role, notify_user
+from requisitions.constants import RequisitionStatus
 
-    # We only notify on specific status transitions
-    status = instance.status
-    link = f"/requisitions/{instance.id}"
-    ref = instance.requisition_number
+_FINANCE = (FINANCE, FINANCE_MANAGER)
 
-    if status == "submitted":
-        notify_role("finance", "New Requisition", f"Requisition {ref} was submitted.", link)
-    elif status == "sent_to_station_manager":
-        notify_role("station_manager", "Requisition Needs Approval", f"Requisition {ref} awaits your approval.", link)
-    elif status == "sent_to_director":
-        notify_role("director", "Requisition Needs Authorization", f"Requisition {ref} awaits your authorization.", link)
-    elif status == "authorized":
-        notify_role("accountant", "Payment Authorized", f"Requisition {ref} is authorized. Please process payment.", link)
-    elif status == "payment_processed":
-        # Notify the specific requester
-        Notification.objects.create(
-            recipient=instance.requester,
-            title="Requisition Paid",
-            message=f"Your requisition {ref} has been processed and paid.",
-            link=link
-        )
+
+def requisition_status_changed(*, requisition, previous_status, new_status, actor, extra):
+    ref = requisition.requisition_number
+    link = f"/requisitions/{requisition.pk}"
+    common = dict(
+        link=link,
+        actor=actor,
+        entity="requisitions.Requisition",
+        entity_id=requisition.pk,
+        extra={"previous_status": previous_status, "new_status": new_status},
+    )
+    amount = f"{requisition.currency} {requisition.amount_requested:,.0f}"
+
+    if new_status == RequisitionStatus.SUBMITTED:
+        notify_role(_FINANCE, exclude=actor, category=NotificationCategory.REQUISITION_SUBMITTED,
+                    title="New requisition", message=f"Requisition {ref} ({amount}) was submitted for review.", **common)
+    elif new_status == RequisitionStatus.SENT_TO_STATION_MANAGER:
+        notify_role(STATION_MANAGER, exclude=actor, category=NotificationCategory.REQUISITION_FORWARDED,
+                    title="Requisition needs your approval",
+                    message=f"Requisition {ref} ({amount}) awaits your approval.", **common)
+    elif new_status in (RequisitionStatus.DECLINED_BY_STATION_MANAGER, RequisitionStatus.DECLINED_BY_DIRECTOR):
+        who = "Station Manager" if new_status == RequisitionStatus.DECLINED_BY_STATION_MANAGER else "Director"
+        notify_role(_FINANCE, exclude=actor, category=NotificationCategory.REQUISITION_DECLINED,
+                    priority=NotificationPriority.HIGH, title=f"Requisition declined by {who}",
+                    message=f"Requisition {ref} was declined and returned to Finance.", **common)
+        notify_user(recipient=requisition.requester, category=NotificationCategory.REQUISITION_DECLINED,
+                    title=f"Your requisition was declined by the {who}",
+                    message=f"Requisition {ref} was declined. Finance will follow up.", **common)
+    elif new_status == RequisitionStatus.APPROVED_BY_STATION_MANAGER:
+        notify_role(_FINANCE, exclude=actor, category=NotificationCategory.REQUISITION_APPROVED,
+                    title="Requisition approved by Station Manager",
+                    message=f"Requisition {ref} is approved. Send it to the Director.", **common)
+    elif new_status == RequisitionStatus.SENT_TO_DIRECTOR:
+        notify_role(DIRECTOR, exclude=actor, category=NotificationCategory.REQUISITION_FORWARDED,
+                    title="Requisition needs your authorization",
+                    message=f"Requisition {ref} ({amount}) awaits your authorization.", **common)
+    elif new_status == RequisitionStatus.AUTHORIZED:
+        notify_role(ACCOUNTANT, exclude=actor, category=NotificationCategory.REQUISITION_AUTHORIZED,
+                    priority=NotificationPriority.HIGH, title="Payment authorized",
+                    message=f"Requisition {ref} ({amount}) is authorized. Please process payment.", **common)
+    elif new_status == RequisitionStatus.PAYMENT_PROCESSED:
+        notify_user(recipient=requisition.requester, category=NotificationCategory.REQUISITION_PAYMENT,
+                    title="Your requisition has been paid",
+                    message=f"Requisition {ref} has been paid (ref {requisition.payment_reference or '-'}).",
+                    **common)
+    elif new_status == RequisitionStatus.CLOSED:
+        notify_user(recipient=requisition.requester, category=NotificationCategory.REQUISITION_CLOSED,
+                    title="Requisition closed", message=f"Requisition {ref} is closed.", email=False, **common)

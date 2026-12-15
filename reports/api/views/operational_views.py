@@ -26,6 +26,7 @@ from reports.selectors import (
 
 # Import models for Dashboard Stats
 from finance.models import Payment, PurchaseOrder, Invoice, Expense
+from requisitions.constants import RequisitionStatus
 from requisitions.models import Requisition
 from hr.models import Leave
 from clients.models import Client
@@ -105,6 +106,18 @@ class OperationalReportsViewSet(viewsets.ViewSet):
         })
 
 
+# Requisitions have no 'pending' status: these are the ones waiting on a
+# reviewer (submitted, but not yet paid or declined).
+_AWAITING_REVIEW = (
+    RequisitionStatus.SUBMITTED,
+    RequisitionStatus.UNDER_FINANCE_REVIEW,
+    RequisitionStatus.SENT_TO_STATION_MANAGER,
+    RequisitionStatus.APPROVED_BY_STATION_MANAGER,
+    RequisitionStatus.SENT_TO_DIRECTOR,
+    RequisitionStatus.AUTHORIZED,
+)
+
+
 class DashboardStatsView(APIView):
     """
     Real-time statistics for the dashboard:
@@ -116,7 +129,9 @@ class DashboardStatsView(APIView):
     def get(self, request):
         # 1. Approval Counts
         pending_pos = PurchaseOrder.objects.filter(is_deleted=False, status='pending').count()
-        pending_reqs = Requisition.objects.filter(is_deleted=False, status='pending').count()
+        pending_reqs = Requisition.objects.filter(
+            is_deleted=False, status__in=_AWAITING_REVIEW,
+        ).count()
         pending_leaves = Leave.objects.filter(is_deleted=False, status='pending').count()
         pending_payments = Payment.objects.filter(is_deleted=False, confirmed_at__isnull=True).count()
 
@@ -161,7 +176,9 @@ class DashboardAnalyticsView(APIView):
     def get(self, request):
         try:
             # 1. Get the time range from query params (default to 7 days)
-            period = int(request.query_params.get('period', 7))
+            # The frontend sends ?days=; older callers send ?period=.
+            period = int(request.query_params.get('days') or request.query_params.get('period') or 7)
+            period = max(1, min(period, 366))
             start_date = timezone.now().date() - timedelta(days=period)
 
             # 2. Daily Revenue (Confirmed Payments)
@@ -196,7 +213,9 @@ class DashboardAnalyticsView(APIView):
 
             # 5. Pending Approvals (With comments)
             pending_pos = PurchaseOrder.objects.filter(is_deleted=False, status='pending')
-            pending_reqs = Requisition.objects.filter(is_deleted=False, status='pending')
+            pending_reqs = Requisition.objects.filter(
+                is_deleted=False, status__in=_AWAITING_REVIEW,
+            ).select_related("requester")
             pending_leaves = Leave.objects.filter(is_deleted=False, status='pending')
 
             approvals = {
@@ -212,9 +231,9 @@ class DashboardAnalyticsView(APIView):
                 "requisitions": [
                     {
                         "id": req.id, 
-                        "title": f"Req #{req.id} - {req.requester.get_full_name() if req.requester else 'Unknown'}", 
+                        "title": f"{req.requisition_number} - {req.requester.get_full_name() if req.requester else 'Unknown'}", 
                         "amount": float(req.amount_requested), 
-                        "comment": "Pending review"
+                        "comment": req.get_status_display()
                     } 
                     for req in pending_reqs
                 ],
@@ -262,6 +281,5 @@ class DashboardAnalyticsView(APIView):
                 "ready_to_schedule": ready_to_schedule,
                 "upcoming_slots": upcoming_slots,
             })
-        except Exception as e:
-            import traceback
-            return Response({"error": str(e), "traceback": traceback.format_exc()}, status=500)
+        except ValueError:
+            return Response({"error": "days must be a whole number."}, status=400)

@@ -20,9 +20,10 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from core.constants.roles.role_groups import PROGRAM_AUTHORITIES
 from programs.api.filters import AirtimeSlotFilter
 from programs.api.permissions import (
-    CanApproveProgram,
+    CanScheduleAirtime,
     CanClearAirtime,
     CanLogCompletion,
 )
@@ -88,7 +89,7 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_permissions(self):
         if self.action == "schedule":
-            return [CanApproveProgram()]
+            return [CanScheduleAirtime()]
         if self.action == "clear":
             return [CanClearAirtime()]
         if self.action == "complete":
@@ -132,10 +133,13 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"], parser_classes=[MultiPartParser, FormParser, JSONParser])
     def complete(self, request, pk=None):
         """POST /programs/airtime-slots/{id}/complete/ — log the airing and attach proof."""
+        slugs = getattr(request.user, "active_role_slugs", frozenset())
         slot = log_airtime_completion(
             slot_id=pk,
             actor=request.user,
             notes=request.data.get("notes", ""),
+            # Presenters, producers and engineers may only log their own slots.
+            restrict_to_own=not (request.user.is_superuser or slugs & PROGRAM_AUTHORITIES),
         )
         
         if "completion_proof" in request.FILES:

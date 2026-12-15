@@ -17,6 +17,9 @@ from messaging.api.serializers import InternalMessageSerializer
 class InternalMessageViewSet(viewsets.ModelViewSet):
     serializer_class = InternalMessageSerializer
     permission_classes = [IsAuthenticated]
+    # Messages are never edited or hard-deleted once sent; use
+    # delete_message to move one to the trash.
+    http_method_names = ["get", "post", "head", "options"]
     parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
 
     def get_queryset(self):

@@ -46,6 +46,7 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
             "id", "reference_number",
             "client", "client_display",
             "category", "category_display", "description",
+            "program",
             "amount", "currency",
             "period_start", "period_end",
             "status", "status_display",
@@ -73,6 +74,8 @@ class InvoiceCreateSerializer(serializers.Serializer):
     period_end = serializers.DateField()
     due_at = serializers.DateField(required=False, allow_null=True)
     description = serializers.CharField(required=False, allow_blank=True)
+    program = serializers.UUIDField(required=False, allow_null=True)
+    enrollment = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):
         if attrs["period_end"] < attrs["period_start"]:

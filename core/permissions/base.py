@@ -130,6 +130,36 @@ class HasAnyRoleSlug(BaseAppPermission):
         return self.deny(request, view, "Your active role does not allow this action.")
 
 
+class HasRoleOrSuperuser(HasAnyRoleSlug):
+    """Like HasAnyRoleSlug, but a Django superuser always passes.
+
+    Superusers are the developers/system owners who set the station up;
+    without this, a fresh install with only a superuser cannot reach
+    any role-gated endpoint.
+    """
+
+    def has_permission(self, request, view):
+        user = getattr(request, "user", None)
+        if _is_active_user(user) and getattr(user, "is_superuser", False):
+            return True
+        return super().has_permission(request, view)
+
+
+def RoleRequired(*roles):
+    """Permission class factory: the user must hold one of ``roles``
+    (or be a superuser). Accepts slugs and/or role groups (sets)."""
+    flat = []
+    for r in roles:
+        if isinstance(r, (set, frozenset, list, tuple)):
+            flat.extend(r)
+        else:
+            flat.append(r)
+    if not flat:
+        raise ImproperlyConfigured("RoleRequired needs at least one role.")
+    name = "RoleRequired_" + "_".join(sorted(flat))[:60]
+    return type(name, (HasRoleOrSuperuser,), {"required_roles": tuple(sorted(set(flat)))})
+
+
 def InRoleGroup(role_group):
     if not role_group:
         raise ImproperlyConfigured("Role group cannot be empty.")
@@ -307,6 +337,7 @@ __all__ = [
     "HasDepartmentAccess",
     "HasMinimumRoleTier",
     "HasPermissionCode",
+    "HasRoleOrSuperuser",
     "InRoleGroup",
     "IsAuthenticatedAndActive",
     "IsNotRequestOwner",
@@ -315,4 +346,5 @@ __all__ = [
     "IsSuperUser",
     "MinimumTier",
     "Permission",
+    "RoleRequired",
 ]

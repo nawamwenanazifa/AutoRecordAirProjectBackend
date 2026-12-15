@@ -11,6 +11,7 @@ from core.constants.roles.roles import (
     NEWS_EDITOR,
     PRESENTER,
     PRODUCER,
+    PRODUCTION_MANAGER,
     PROGRAMS_DIRECTOR,
     RECEPTION,
     REPORTER,
@@ -37,6 +38,8 @@ DEFAULT_ROLE_PERMISSIONS = {
                             can_approve=True, can_delete=False, can_report=True),
     PRODUCER: dict(can_view=True, can_create=True, can_update=True,
                    can_approve=False, can_delete=False, can_report=False),
+    PRODUCTION_MANAGER: dict(can_view=True, can_create=True, can_update=True,
+                             can_approve=False, can_delete=False, can_report=True),
     PRESENTER: dict(can_view=True, can_create=False, can_update=False,
                     can_approve=False, can_delete=False, can_report=False),
 

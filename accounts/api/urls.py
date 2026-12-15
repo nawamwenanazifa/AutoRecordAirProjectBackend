@@ -6,7 +6,7 @@ URL routing for the Accounts module.
 """
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairView, TokenRefreshView
 
 from accounts.api.views import (
     BranchViewSet,
@@ -28,6 +28,8 @@ router.register("branches", BranchViewSet, basename="branch")
 urlpatterns = [
     path("auth/login/", TokenObtainPairView.as_view(), name="token-obtain-pair"),
     path("auth/login/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+    # POST {"refresh": "..."} — revokes the refresh token on sign-out.
+    path("auth/logout/", TokenBlacklistView.as_view(), name="token-blacklist"),
     path("auth/me/", MeView.as_view(), name="me"),
     
     # Granular Permissions

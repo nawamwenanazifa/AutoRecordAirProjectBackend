@@ -48,8 +48,9 @@ def _get_invoice(invoice_id):
     return invoice
 
 
-def _get_payment(payment_id):
-    payment = Payment.objects.filter(pk=payment_id).first()
+def _get_payment(payment_id, lock=False):
+    qs = Payment.objects.select_for_update() if lock else Payment.objects
+    payment = qs.filter(pk=payment_id).first()
     if payment is None:
         raise PaymentNotFound()
     return payment
@@ -99,7 +100,10 @@ def record_payment(
         InvoiceAlreadyPaid
         PaymentExceedsInvoice
     """
-    invoice = _get_invoice(invoice_id)
+    # Lock the invoice so two cashiers cannot both take the last balance.
+    invoice = Invoice.objects.select_for_update().filter(pk=invoice_id).first()
+    if invoice is None:
+        raise InvoiceNotFound()
 
     if invoice.status == InvoiceStatus.CANCELLED:
         raise InvoiceCancelled()
@@ -107,14 +111,21 @@ def record_payment(
     if invoice.status == InvoiceStatus.PAID:
         raise InvoiceAlreadyPaid()
 
-    # The outstanding balance check uses confirmed payments only — the
-    # new payment is unconfirmed, so the outstanding is still what was
-    # owed before this payment.
-    if amount > invoice.outstanding_balance:
+    if amount <= 0:
+        raise PaymentExceedsInvoice(message="Payment amount must be greater than zero.")
+
+    # Payments recorded but not yet confirmed also count against the
+    # balance, otherwise several pending payments could exceed the invoice.
+    pending = (
+        invoice.payments.filter(confirmed_at__isnull=True, is_deleted=False)
+        .aggregate(total=Sum("amount")).get("total") or 0
+    )
+    available = invoice.outstanding_balance - pending
+    if amount > available:
         raise PaymentExceedsInvoice(
             message=(
-                f"Payment ({amount}) exceeds outstanding balance "
-                f"({invoice.outstanding_balance})."
+                f"Payment ({amount}) exceeds the outstanding balance "
+                f"({available} after {pending} awaiting confirmation)."
             ),
         )
 
@@ -160,7 +171,7 @@ def confirm_payment(*, payment_id, actor):
         PaymentAlreadyConfirmed
         CannotConfirmOwnPayment — segregation of duties
     """
-    payment = _get_payment(payment_id)
+    payment = _get_payment(payment_id, lock=True)
 
     if payment.confirmed_at is not None:
         raise PaymentAlreadyConfirmed()
@@ -203,7 +214,7 @@ def reject_payment(*, payment_id, actor, reason):
         PaymentNotFound
         PaymentAlreadyConfirmed
     """
-    payment = _get_payment(payment_id)
+    payment = _get_payment(payment_id, lock=True)
 
     if payment.confirmed_at is not None:
         raise PaymentAlreadyConfirmed(

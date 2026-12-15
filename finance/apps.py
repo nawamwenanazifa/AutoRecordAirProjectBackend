@@ -26,3 +26,16 @@ class FinanceConfig(AppConfig):
         from finance.services.payment_gate import is_payment_confirmed
 
         register_payment_confirmation_checker(is_payment_confirmed)
+
+        # Requisition §8/§9: budget validation before approval, and the
+        # expense ledger entry when payment is executed.
+        from finance.services.requisition_ledger import (
+            check_requisition_budget,
+            record_requisition_expense,
+        )
+        from requisitions.services.requisition_workflow_service import (
+            register_budget_checker,
+            register_payment_recorded_hook,
+        )
+        register_budget_checker(check_requisition_budget)
+        register_payment_recorded_hook(record_requisition_expense)

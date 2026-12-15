@@ -111,6 +111,7 @@ ACCOUNTANT        = "accountant"
 
 PROGRAMS_DIRECTOR = "programs_director"
 PRODUCER          = "producer"
+PRODUCTION_MANAGER = "production_manager"
 PRESENTER         = "presenter"
 
 
@@ -181,6 +182,7 @@ ALL_ROLES = frozenset({
     # Programs
     PROGRAMS_DIRECTOR,
     PRODUCER,
+    PRODUCTION_MANAGER,
     PRESENTER,
     # Editorial
     NEWS_EDITOR,
@@ -216,6 +218,7 @@ __all__ = [
     # Programs
     "PROGRAMS_DIRECTOR",
     "PRODUCER",
+    "PRODUCTION_MANAGER",
     "PRESENTER",
     # Editorial
     "NEWS_EDITOR",

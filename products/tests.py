@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from accounts.models import Role
 from clients.tests.factories import ClientFactory
 from finance.models import PurchaseOrder, PurchaseOrderItem, PurchaseOrderStatus
 from finance.api.serializers.purchase_order_serializers import PurchaseOrderSerializer
@@ -14,8 +15,10 @@ from products.models import Enrollment, Product, ProductCategory
 
 class EnrollmentPurchaseOrderIntegrationTests(APITestCase):
     def setUp(self):
+        reception, _ = Role.objects.get_or_create(name="reception")
         self.user = get_user_model().objects.create_user(
-            username="reception-test", password="StrongPass!234"
+            username="reception-test", email="reception-test@example.test",
+            password="StrongPass!234", role=reception,
         )
         self.client.force_authenticate(user=self.user)
         self.customer = ClientFactory(client_category="prepaid")
@@ -64,28 +67,22 @@ class EnrollmentPurchaseOrderIntegrationTests(APITestCase):
         self.assertEqual(data["payment_reference"], "CHQ-12")
         self.assertEqual(data["items"][0]["line_total_with_tax"], "118.00")
 
-    def test_enrollment_creates_correct_pending_purchase_order(self):
+    def test_enrollment_is_received_for_accountant_confirmation(self):
+        # Enrollments no longer create a purchase order directly: they are
+        # received at the desk and confirmed by an accountant (maker-checker).
         response = self.client.post(
             self.url, self.payload, format="json", HTTP_IDEMPOTENCY_KEY="integration-1"
         )
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         enrollment = Enrollment.objects.get(pk=response.data["id"])
-        purchase_order = PurchaseOrder.objects.get(enrollment=enrollment)
-        self.assertEqual(PurchaseOrder.objects.count(), 1)
-        self.assertEqual(purchase_order.client, self.customer)
-        self.assertEqual(purchase_order.program, self.program)
-        self.assertEqual(purchase_order.amount, Decimal("225.00"))
-        self.assertEqual(purchase_order.status, PurchaseOrderStatus.PENDING)
-        item = purchase_order.items.get()
-        self.assertEqual(item.product, self.product)
-        self.assertEqual(item.quantity, 3)
-        self.assertEqual(item.unit_price, Decimal("75.00"))
-        self.assertEqual(item.line_total, Decimal("225.00"))
-        self.assertEqual(self.customer.client_category, "prepaid")
-        self.assertEqual(response.data["purchase_order_id"], str(purchase_order.pk))
+        self.assertEqual(enrollment.status, "received")
+        self.assertEqual(enrollment.enrolled_by, self.user)
+        self.assertEqual(Decimal(str(response.data["total_bill"])), Decimal("225.00"))
+        self.assertEqual(PurchaseOrder.objects.count(), 0)
+        self.assertIsNone(response.data["purchase_order_id"])
 
-    def test_retry_with_same_idempotency_key_returns_original_enrollment_and_po(self):
+    def test_retry_with_same_idempotency_key_returns_original_enrollment(self):
         first = self.client.post(
             self.url, self.payload, format="json", HTTP_IDEMPOTENCY_KEY="retry-1"
         )
@@ -97,12 +94,15 @@ class EnrollmentPurchaseOrderIntegrationTests(APITestCase):
         self.assertEqual(retry.status_code, status.HTTP_200_OK)
         self.assertEqual(first.data["id"], retry.data["id"])
         self.assertEqual(Enrollment.objects.count(), 1)
-        self.assertEqual(PurchaseOrder.objects.count(), 1)
 
-    def test_purchase_order_failure_rolls_back_enrollment(self):
+    def test_failure_inside_enrollment_rolls_back(self):
+        accountant, _ = Role.objects.get_or_create(name="accountant")
+        get_user_model().objects.create_user(
+            username="acct", email="acct@example.test", password="StrongPass!234", role=accountant,
+        )
         with patch(
-            "products.api.views.PurchaseOrder.objects.create",
-            side_effect=RuntimeError("simulated PO write failure"),
+            "products.api.views.Notification.objects.create",
+            side_effect=RuntimeError("simulated failure"),
         ):
             response = self.client.post(
                 self.url,
@@ -113,7 +113,23 @@ class EnrollmentPurchaseOrderIntegrationTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
         self.assertEqual(Enrollment.objects.count(), 0)
-        self.assertEqual(PurchaseOrder.objects.count(), 0)
+
+    def test_accountant_cannot_confirm_own_enrollment_but_another_can(self):
+        response = self.client.post(self.url, self.payload, format="json")
+        enrollment_id = response.data["id"]
+        accountant, _ = Role.objects.get_or_create(name="accountant")
+        acct = get_user_model().objects.create_user(
+            username="acct2", email="acct2@example.test", password="StrongPass!234", role=accountant,
+        )
+        # Reception (the maker) is not allowed to confirm.
+        self.assertEqual(
+            self.client.post(f"{self.url}{enrollment_id}/confirm/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.client.force_authenticate(user=acct)
+        confirmed = self.client.post(f"{self.url}{enrollment_id}/confirm/")
+        self.assertEqual(confirmed.status_code, status.HTTP_200_OK)
+        self.assertEqual(confirmed.data["status"], "confirmed")
 
     def test_product_without_program_saves_enrollment_without_purchase_order(self):
         self.product.program = None
@@ -151,6 +167,11 @@ class EnrollmentPurchaseOrderIntegrationTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["status"], PurchaseOrderStatus.PENDING)
+        # Reception raises the PO; the accountant processes it.
+        accountant, _ = Role.objects.get_or_create(name="accountant")
+        self.client.force_authenticate(user=get_user_model().objects.create_user(
+            username="acct3", email="acct3@example.test", password="StrongPass!234", role=accountant,
+        ))
         queue = self.client.get("/api/v1/finance/purchase-orders/")
         self.assertEqual(queue.status_code, status.HTTP_200_OK)
         self.assertEqual(len(queue.data["results"]), 1)

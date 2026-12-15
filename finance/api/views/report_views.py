@@ -1,6 +1,9 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from django.shortcuts import get_object_or_404
+
+from clients.models import Client
+from finance.api.permissions import CanViewFinanceReports, CanViewInvoices
 from django.db.models import Sum
 
 from finance.services.reporting_service import FinancialReportingService
@@ -8,28 +11,30 @@ from finance.models import Expense
 
 
 class CashbookView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [CanViewFinanceReports]
     
     def get(self, request):
         return Response(FinancialReportingService.get_cashbook_data())
 
 
 class ClientLedgerView(APIView):
-    permission_classes = [IsAuthenticated]
-    
+    # The front desk also needs a client's statement (§2.A transaction history).
+    permission_classes = [CanViewInvoices]
+
     def get(self, request, client_id):
+        get_object_or_404(Client, pk=client_id)
         return Response(FinancialReportingService.get_client_ledger(client_id))
 
 
 class IncomeStatementView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [CanViewFinanceReports]
     
     def get(self, request):
         return Response(FinancialReportingService.get_income_statement())
 
 
 class ExpenseSummaryView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [CanViewFinanceReports]
 
     def get(self, request):
         start_date = request.query_params.get('start_date')
@@ -55,7 +60,7 @@ class ExpenseSummaryView(APIView):
 
 
 class IncomeBreakdownView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [CanViewFinanceReports]
     
     def get(self, request):
         return Response({

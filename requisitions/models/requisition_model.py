@@ -216,16 +216,13 @@ class Requisition(BaseModel):
 
     @property
     def is_open(self):
-        """True unless the requisition is in a terminal state.
+        """True unless the requisition is CLOSED.
 
-        Terminal = CLOSED, DECLINED_BY_STATION_MANAGER,
-        DECLINED_BY_DIRECTOR. Documents can only be added/removed
-        while is_open; the detail view renders an "open" badge."""
-        return self.status not in (
-            RequisitionStatus.CLOSED,
-            RequisitionStatus.DECLINED_BY_STATION_MANAGER,
-            RequisitionStatus.DECLINED_BY_DIRECTOR,
-        )
+        Declined requisitions are returned to Finance (spec §3) and stay
+        open until Finance re-forwards or closes them. Documents can
+        only be added/removed while is_open; the detail view renders an
+        "open" badge."""
+        return self.status != RequisitionStatus.CLOSED
 
     @property
     def is_authorized(self):
