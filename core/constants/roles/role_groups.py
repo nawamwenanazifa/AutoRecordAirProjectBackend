@@ -186,7 +186,7 @@ FINANCE_AUTHORIZERS = frozenset({FINANCE_MANAGER, STATION_MANAGER, DIRECTOR})
 # Who may read financial reports and the money tables.
 FINANCE_VIEWERS = FINANCIAL_REVIEWERS
 # Who may read operational reports.
-OPERATIONAL_REPORT_VIEWERS = MANAGEMENT | {PRODUCER, PRODUCTION_MANAGER}
+OPERATIONAL_REPORT_VIEWERS = MANAGEMENT | FINANCE_VIEWERS | {PRODUCER, PRODUCTION_MANAGER}
 # Client-facing desk: register clients, book products, raise invoices (§4 Reception).
 CLIENT_DESK = frozenset({RECEPTION, SALES_MANAGER, MARKETING_OFFICER}) | FINANCE_DESK | EXECUTIVE
 # Who may change a client's status (suspend / blacklist / reactivate).

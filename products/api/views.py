@@ -187,9 +187,9 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
         """
         enrollment = self.get_object()
         
-        if enrollment.status != EnrollmentStatus.RECEIVED:
+        if enrollment.status not in (EnrollmentStatus.RECEIVED, EnrollmentStatus.PROCESSED):
             return Response(
-                {"error": "Only 'Received' enrollments can be confirmed."},
+                {"error": "Only 'Received' or 'Processed' enrollments can be confirmed."},
                 status=400
             )
         
