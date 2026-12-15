@@ -1,22 +1,35 @@
 """
 programs/api/permissions.py
 ===========================
-
 Module-specific DRF permission classes for Programs.
 
-Uses the Permission() factory from core.permissions.base. Each class
-gates on one granular permission code from ProgramPermission.
-"""
-from core.constants.permissions.programs_permissions import ProgramPermission
-from core.permissions.base import Permission
+Role-based, following §2.B, §2.E and §4:
 
-CanViewProgram = Permission(ProgramPermission.VIEW_PROGRAM)
-CanCreateProgram = Permission(ProgramPermission.CREATE_PROGRAM)
-CanUpdateProgram = Permission(ProgramPermission.UPDATE_PROGRAM)
-CanDeleteProgram = Permission(ProgramPermission.DELETE_PROGRAM)
-CanApproveProgram = Permission(ProgramPermission.APPROVE_PROGRAM_SCHEDULING)
-CanClearAirtime = Permission(ProgramPermission.CLEAR_AIRTIME)
-CanLogCompletion = Permission(ProgramPermission.LOG_AIRTIME_COMPLETION)
+    Create / edit programs, categories, presenters   Programs Director, Station Manager, Director, Admin
+    Approve or reject programs (scheduling approval) Programs Director, Station Manager, Director, Admin
+    Schedule airtime                                  the above + Production Manager
+    Clear a slot to air                               the above (not Production Manager)
+    Log that a slot aired                             the above + Presenter, Producer (own slots only)
+    Delete a program                                  Director, Station Manager, Admin
+
+These were previously coarse permission codes compiled from each
+role's create/approve flags, which let e.g. Finance approve programs.
+"""
+from core.constants.roles.role_groups import EXECUTIVE, PROGRAM_AUTHORITIES
+from core.constants.roles.roles import (
+    PRESENTER,
+    PRODUCER,
+    PRODUCTION_MANAGER,
+)
+from core.permissions import RoleRequired
+
+CanCreateProgram = RoleRequired(PROGRAM_AUTHORITIES)
+CanUpdateProgram = RoleRequired(PROGRAM_AUTHORITIES)
+CanDeleteProgram = RoleRequired(EXECUTIVE)
+CanApproveProgram = RoleRequired(PROGRAM_AUTHORITIES)
+CanScheduleAirtime = RoleRequired(PROGRAM_AUTHORITIES, PRODUCTION_MANAGER)
+CanClearAirtime = RoleRequired(PROGRAM_AUTHORITIES)
+CanLogCompletion = RoleRequired(PROGRAM_AUTHORITIES, PRESENTER, PRODUCER)
 
 __all__ = [
     "CanApproveProgram",
@@ -24,6 +37,6 @@ __all__ = [
     "CanCreateProgram",
     "CanDeleteProgram",
     "CanLogCompletion",
+    "CanScheduleAirtime",
     "CanUpdateProgram",
-    "CanViewProgram",
 ]

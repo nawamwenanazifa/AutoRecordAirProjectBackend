@@ -13,4 +13,4 @@ class RefundSerializer(serializers.ModelSerializer):
             "status", "requested_by_name", "manager_notes", "director_notes",
             "created_at",
         ]
-        read_only_fields = ["id", "status", "created_at"]
+        read_only_fields = ["id", "status", "created_at", "manager_notes", "director_notes"]

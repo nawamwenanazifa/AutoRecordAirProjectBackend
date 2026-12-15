@@ -156,10 +156,21 @@ def granting_payment_gate():
     from programs.services import airtime_slot_service as svc
     original = svc._payment_confirmation_checker
 
-    def always_true(*, client, scheduled_start):
+    def always_true(*, client, scheduled_start, **kwargs):
         return True
 
     svc.register_payment_confirmation_checker(always_true)
+    yield
+    svc._payment_confirmation_checker = original
+
+
+@pytest.fixture
+def no_payment_gate():
+    """Simulate Finance not having installed its checker (Finance's
+    AppConfig.ready() installs it whenever the app is loaded)."""
+    from programs.services import airtime_slot_service as svc
+    original = svc._payment_confirmation_checker
+    svc._payment_confirmation_checker = None
     yield
     svc._payment_confirmation_checker = original
 
@@ -169,7 +180,7 @@ def denying_payment_gate():
     from programs.services import airtime_slot_service as svc
     original = svc._payment_confirmation_checker
 
-    def always_false(*, client, scheduled_start):
+    def always_false(*, client, scheduled_start, **kwargs):
         return False
 
     svc.register_payment_confirmation_checker(always_false)
@@ -252,7 +263,7 @@ class TestCreateAirtimeSlotGates:
             )
 
     def test_refuses_when_payment_gate_not_configured(
-        self, approved_program, active_client, director_user,
+        self, approved_program, active_client, director_user, no_payment_gate,
     ):
         """No checker installed — §2.E refuses scheduling.
 

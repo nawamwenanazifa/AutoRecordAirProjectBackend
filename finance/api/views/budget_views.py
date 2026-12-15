@@ -6,12 +6,11 @@ Budget endpoints. The approval chain is DRAFT → APPROVED → CLOSED.
 """
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import Department
 from finance.api.filters import BudgetFilter
-from finance.api.permissions import CanConfirmPayment, CanRecordFinance, CanViewFinance
+from finance.api.permissions import CanAuthorizeFinance, CanRecordFinance, CanViewFinance
 from finance.api.serializers import (
     BudgetCreateSerializer,
     BudgetDetailSerializer,
@@ -40,7 +39,7 @@ class BudgetViewSet(viewsets.ReadOnlyModelViewSet):
         if self.action == "create_budget":
             return [CanRecordFinance()]
         if self.action in {"approve", "close"}:
-            return [CanConfirmPayment()]
+            return [CanAuthorizeFinance()]
         return [CanViewFinance()]
 
     @action(detail=False, methods=["post"], url_path="create")

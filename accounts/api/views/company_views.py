@@ -1,7 +1,8 @@
 from rest_framework import permissions, viewsets
 from accounts.api.serializers.company_serializers import CompanySerializer, BranchSerializer
 from accounts.models import Company, Branch
-from core.permissions.base import IsAuthenticatedAndActive, IsSuperUser
+from core.constants.roles.role_groups import SYSTEM_ADMINS
+from core.permissions.base import IsAuthenticatedAndActive, IsSuperUser, RoleRequired
 
 class CompanyViewSet(viewsets.ModelViewSet):
     queryset = Company.objects.all()
@@ -14,7 +15,11 @@ class CompanyViewSet(viewsets.ModelViewSet):
 
 class BranchViewSet(viewsets.ModelViewSet):
     serializer_class = BranchSerializer
-    permission_classes = [IsAuthenticatedAndActive]
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [IsAuthenticatedAndActive()]
+        return [RoleRequired(SYSTEM_ADMINS)()]
 
     def get_queryset(self):
         user = self.request.user

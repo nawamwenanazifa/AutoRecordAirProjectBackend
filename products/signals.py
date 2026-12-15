@@ -25,7 +25,8 @@ def notify_production_on_enrollment(sender, instance, created, **kwargs):
                     recipient=manager,
                     actor=instance.created_by if instance.created_by else None,
                     title="New Client Enrollment",
-                    body=f"Client {client_name} has been enrolled in {instance.product.name}. Please review and process."
+                    link="/production",
+                    message=f"Client {client_name} has been enrolled in {instance.product.name}. Please review and process."
                 )
             except Exception as e:
                 # Log the error but don't crash the whole enrollment request

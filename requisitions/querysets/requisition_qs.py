@@ -44,24 +44,24 @@ class RequisitionQuerySet(SoftDeleteQuerySet):
         return self.by_status(RequisitionStatus.DRAFT)
 
     def open_requisitions(self):
-        """Anything not in a terminal state.
+        """Anything not CLOSED.
 
-        Terminal states are CLOSED and the two DECLINED states. A
-        requisition in any other state is still in flight."""
-        return self.exclude(status__in=[
-            RequisitionStatus.CLOSED,
-            RequisitionStatus.DECLINED_BY_STATION_MANAGER,
-            RequisitionStatus.DECLINED_BY_DIRECTOR,
-        ])
+        A declined requisition goes back to Finance (spec §3), so it is
+        still in flight until Finance re-forwards or closes it."""
+        return self.exclude(status=RequisitionStatus.CLOSED)
 
     # -------------------------------------------------------------------------
     # BY QUEUE — one per approval role
     # -------------------------------------------------------------------------
 
     def awaiting_finance(self):
-        """Requisitions Finance needs to act on: submitted and not yet
-        received."""
-        return self.by_status(RequisitionStatus.SUBMITTED)
+        """Requisitions Finance needs to act on: newly submitted, or
+        declined by the Station Manager or Director and returned."""
+        return self.filter(status__in=[
+            RequisitionStatus.SUBMITTED,
+            RequisitionStatus.DECLINED_BY_STATION_MANAGER,
+            RequisitionStatus.DECLINED_BY_DIRECTOR,
+        ])
 
     def awaiting_station_manager(self):
         return self.by_status(RequisitionStatus.SENT_TO_STATION_MANAGER)
@@ -91,11 +91,12 @@ class RequisitionQuerySet(SoftDeleteQuerySet):
         ])
 
     def declined(self):
-        """Requisitions refused at any level."""
-        return self.filter(status__in=[
+        """Requisitions refused at any level, including those Finance
+        has since closed (read from the status history)."""
+        return self.filter(status_history__new_status__in=[
             RequisitionStatus.DECLINED_BY_STATION_MANAGER,
             RequisitionStatus.DECLINED_BY_DIRECTOR,
-        ])
+        ]).distinct()
 
     def paid(self):
         """Requisitions where money has moved."""

@@ -63,6 +63,11 @@ class AirtimeSlotNotCleared(ProgramException, BusinessRuleViolation):
     code = "AIRTIME_NOT_CLEARED"
 
 
+class AirtimeSlotAlreadyCompleted(ProgramException, BusinessRuleViolation):
+    message = "This slot has already been logged as aired."
+    code = "AIRTIME_ALREADY_COMPLETED"
+
+
 # --- Conflicts (409) --------------------------------------------------------
 
 class ProgramAlreadyInTargetStatus(ProgramException, ConflictError):
@@ -83,6 +88,7 @@ class AirtimeSlotAlreadyCleared(ProgramException, ConflictError):
 __all__ = [
     "AirtimeOverlap",
     "AirtimeSlotAlreadyCleared",
+    "AirtimeSlotAlreadyCompleted",
     "AirtimeSlotNotCleared",
     "AirtimeSlotNotFound",
     "ClientNotActive",

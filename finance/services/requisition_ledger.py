@@ -1,0 +1,126 @@
+"""
+finance/services/requisition_ledger.py
+======================================
+Finance's side of the Requisition workflow (Requisition spec §8, §9).
+
+Installed into the workflow at FinanceConfig.ready():
+
+* ``check_requisition_budget`` — "Budget validation before approval".
+  Run when the Station Manager approves and when the Director
+  authorizes. If the requisition's department has an APPROVED budget
+  covering today, the amount must fit in what is left of it after paid
+  expenses and other committed (authorized, unpaid) requisitions.
+  Departments without a budget are not blocked.
+
+* ``record_requisition_expense`` — "When payment is processed: recorded
+  in expense ledger". Creates the Expense row, linked to the
+  requisition, so it shows in the cash flow, expense report,
+  department spending and budget-vs-actual figures.
+
+"Committed expense" (§9 "When authorized: reserved in ledger") is not a
+separate row: it is every AUTHORIZED requisition, see
+``committed_total``. Keeping it derived avoids counting the same money
+twice once it is paid.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from django.db.models import Sum
+from django.utils import timezone
+
+from core.services.audit import record_audit_log
+from core.services.identifiers import generate_reference_number
+from finance.constants import BudgetStatus
+from finance.exceptions import BudgetExceeded
+from finance.models import Budget, Expense
+
+
+def committed_total(*, department=None, exclude_pk=None):
+    """Sum of requisitions authorized by the Director but not yet paid."""
+    from requisitions.constants import RequisitionStatus
+    from requisitions.models import Requisition
+
+    qs = Requisition.objects.filter(status=RequisitionStatus.AUTHORIZED)
+    if department is not None:
+        qs = qs.filter(department=department)
+    if exclude_pk is not None:
+        qs = qs.exclude(pk=exclude_pk)
+    return qs.aggregate(total=Sum("amount_requested"))["total"] or Decimal("0")
+
+
+def budget_remaining(budget, *, exclude_requisition_pk=None):
+    spent = (
+        Expense.objects.filter(
+            department=budget.department,
+            incurred_on__gte=budget.period_start,
+            incurred_on__lte=budget.period_end,
+        ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+    )
+    committed = committed_total(department=budget.department, exclude_pk=exclude_requisition_pk)
+    return budget.amount - spent - committed
+
+
+def check_requisition_budget(*, requisition, actor):
+    if requisition.department_id is None:
+        return
+    today = timezone.localdate()
+    budget = (
+        Budget.objects.filter(
+            department_id=requisition.department_id,
+            status=BudgetStatus.APPROVED,
+            period_start__lte=today,
+            period_end__gte=today,
+        )
+        .order_by("-period_start")
+        .first()
+    )
+    if budget is None:
+        return
+    remaining = budget_remaining(budget, exclude_requisition_pk=requisition.pk)
+    if requisition.amount_requested > remaining:
+        raise BudgetExceeded(
+            message=(
+                f"{requisition.amount_requested} exceeds what is left of the "
+                f"'{budget.name}' budget ({remaining} remaining)."
+            ),
+        )
+
+
+def record_requisition_expense(*, requisition, actor):
+    if Expense.all_objects.filter(requisition=requisition).exists():
+        return
+    expense = Expense.objects.create(
+        reference_number=generate_reference_number("EXP", Expense),
+        category=requisition.category,
+        description=f"{requisition.requisition_number}: {requisition.description}"[:2000],
+        paid_to=(requisition.requester.get_full_name() or requisition.requester.username)[:200],
+        amount=requisition.amount_requested,
+        currency=requisition.currency,
+        incurred_on=timezone.localdate(),
+        department_id=requisition.department_id,
+        recorded_by=actor,
+        requisition=requisition,
+        created_by=actor,
+        updated_by=actor,
+    )
+    record_audit_log(
+        actor=actor,
+        action="expense.recorded_from_requisition",
+        entity="finance.Expense",
+        entity_id=expense.pk,
+        extra={
+            "requisition_id": requisition.pk,
+            "amount": expense.amount,
+            "payment_reference": requisition.payment_reference,
+        },
+    )
+    return expense
+
+
+__all__ = [
+    "budget_remaining",
+    "check_requisition_budget",
+    "committed_total",
+    "record_requisition_expense",
+]

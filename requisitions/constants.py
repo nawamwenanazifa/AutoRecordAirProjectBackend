@@ -41,13 +41,17 @@ class RequisitionStatus(models.TextChoices):
          │  finance_forward_to_station_manager (Finance)
          ▼
         SENT_TO_STATION_MANAGER
-         ├──▶ DECLINED_BY_STATION_MANAGER      (terminal — Station Manager)
+         ├──▶ DECLINED_BY_STATION_MANAGER      (returned to Finance)
+         │      ├─ finance_forward_to_station_manager → SENT_TO_STATION_MANAGER
+         │      └─ close_requisition                  → CLOSED
          │
          └──▶ APPROVED_BY_STATION_MANAGER
                │  finance_send_to_director     (Finance)
                ▼
               SENT_TO_DIRECTOR
-               ├──▶ DECLINED_BY_DIRECTOR      (terminal — Director)
+               ├──▶ DECLINED_BY_DIRECTOR      (returned to Finance)
+               │      ├─ finance_send_to_director → SENT_TO_DIRECTOR
+               │      └─ close_requisition        → CLOSED
                │
                └──▶ AUTHORIZED
                      │  execute_payment        (Accountant)
@@ -57,9 +61,10 @@ class RequisitionStatus(models.TextChoices):
                      ▼
                     CLOSED                    (terminal)
 
-    The two DECLINED states and CLOSED are terminal — once reached,
-    the requisition cannot move again. `Requisition.is_open` is True
-    for every other state.
+    Only CLOSED is terminal. A declined requisition is "returned to
+    Finance" (spec §3 table), which may send it up again with a comment
+    or close it. `Requisition.is_open` is True for every state but
+    CLOSED.
     """
     DRAFT = "draft", "Draft"
     SUBMITTED = "submitted", "Submitted"

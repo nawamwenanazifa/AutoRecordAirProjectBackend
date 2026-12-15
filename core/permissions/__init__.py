@@ -14,4 +14,5 @@ from core.permissions.base import (  # noqa: F401
     IsReadOnlyRequest,
     MinimumTier,
     Permission,
+    RoleRequired,
 )

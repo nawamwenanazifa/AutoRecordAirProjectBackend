@@ -2,9 +2,14 @@
 environment - this file intentionally has no safe fallback for
 secrets, unlike development.py."""
 from .base import *  # noqa: F401,F403
+from pathlib import Path
+
 from .base import BASE_DIR, MIDDLEWARE, env
 
 DEBUG = False
+
+# No fallback: refuse to start without a real secret key.
+SECRET_KEY = env("SECRET_KEY")
 
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS")
 
@@ -47,10 +52,12 @@ if SENTRY_DSN:
     sentry_sdk.init(dsn=SENTRY_DSN, integrations=[DjangoIntegration()], traces_sample_rate=0.2)
 
 # --- File logging in addition to console ------------------------------------
-(BASE_DIR / "logs").mkdir(exist_ok=True)
+# Not BASE_DIR / "logs": that folder is the Django app for broadcast logs.
+LOG_DIR = Path(env("LOG_DIR", default=str(BASE_DIR / "var" / "log")))
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOGGING["handlers"]["file"] = {  # noqa: F405
     "class": "logging.handlers.RotatingFileHandler",
-    "filename": BASE_DIR / "logs" / "app.log",
+    "filename": LOG_DIR / "app.log",
     "maxBytes": 10 * 1024 * 1024,
     "backupCount": 5,
     "formatter": "verbose",

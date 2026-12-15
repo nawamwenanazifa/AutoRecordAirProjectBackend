@@ -6,6 +6,15 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
+
+from core.constants.roles.role_groups import (
+    CLIENT_DESK,
+    CLIENT_VIEWERS,
+    EXECUTIVE,
+    PROGRAM_AUTHORITIES,
+)
+from core.constants.roles.roles import FINANCE_MANAGER, PRODUCTION_MANAGER, SALES_MANAGER
+from core.permissions import RoleRequired
 from rest_framework.response import Response
 
 from products.api.serializers import EnrollmentSerializer, ProductSerializer
@@ -28,10 +37,15 @@ class ProductViewSet(viewsets.ModelViewSet):
 
     queryset = Product.objects.all()
     serializer_class = ProductSerializer
-    permission_classes = [IsAuthenticated]
     filterset_fields = ["category", "is_active"]
     search_fields = ["name", "description"]
     ordering_fields = ["name", "price", "category", "created_at"]
+
+    def get_permissions(self):
+        # Everyone may read the price list; only management changes it.
+        if self.action in {"list", "retrieve"}:
+            return [IsAuthenticated()]
+        return [RoleRequired(EXECUTIVE, SALES_MANAGER, FINANCE_MANAGER)()]
 
 
 class EnrollmentViewSet(viewsets.ModelViewSet):
@@ -42,10 +56,22 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
 
     queryset = Enrollment.objects.select_related("client", "product").all()
     serializer_class = EnrollmentSerializer
-    permission_classes = [IsAuthenticated]
     filterset_fields = ["status", "source", "client", "product"]
     search_fields = ["product__name", "notes"]
     ordering_fields = ["created_at", "booking_start", "status"]
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [RoleRequired(CLIENT_VIEWERS)()]
+        if self.action == "create":
+            return [RoleRequired(CLIENT_DESK)()]
+        if self.action == "destroy":
+            return [RoleRequired(EXECUTIVE)()]
+        if self.action == "confirm":
+            # The view also enforces maker-checker (not your own enrollment).
+            return [IsAuthenticated()]
+        # partial_update / update / ready_for_scheduling: desk and production staff.
+        return [RoleRequired(CLIENT_DESK, PROGRAM_AUTHORITIES, PRODUCTION_MANAGER)()]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -108,6 +134,25 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
     def partial_update(self, request, *args, **kwargs):
         instance = self.get_object()
         old_status = instance.status
+        new_status = request.data.get("status")
+        if new_status and new_status != old_status:
+            if new_status == EnrollmentStatus.CONFIRMED:
+                return Response(
+                    {"error": "Use the confirm action: an accountant must confirm, not the person who enrolled."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if old_status in {EnrollmentStatus.CANCELLED, EnrollmentStatus.COMPLETED}:
+                return Response(
+                    {"error": f"A {instance.get_status_display().lower()} enrollment cannot change status."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if new_status in {EnrollmentStatus.READY_FOR_SCHEDULING, EnrollmentStatus.SCHEDULED} and old_status in {
+                EnrollmentStatus.RECEIVED, EnrollmentStatus.PROCESSED,
+            }:
+                return Response(
+                    {"error": "An enrollment must be confirmed by an accountant before it can be scheduled."},
+                    status=status.HTTP_409_CONFLICT,
+                )
         response = super().partial_update(request, *args, **kwargs)
         instance.refresh_from_db()
 
@@ -116,7 +161,7 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
             client_name = getattr(instance.client, 'display_name', str(instance.client))
             
             # 1. Notify Schedulers
-            for user in User.objects.filter(role__name='scheduler'):
+            for user in User.objects.filter(role__name__in=['production_manager', 'programs_director']):
                 Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad ({instance.product.name}) is ready to be scheduled.")
                 
             # 2. Notify Accountants

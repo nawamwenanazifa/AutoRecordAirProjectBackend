@@ -68,6 +68,11 @@ class BudgetAlreadyClosed(FinanceException, BusinessRuleViolation):
     code = "FINANCE_BUDGET_ALREADY_CLOSED"
 
 
+class BudgetExceeded(FinanceException, BusinessRuleViolation):
+    message = "This amount exceeds the remaining budget for the department."
+    code = "BUDGET_EXCEEDED"
+
+
 class InvalidBudgetPeriod(FinanceException, BusinessRuleViolation):
     message = "Budget period end must be on or after start."
     code = "FINANCE_BUDGET_PERIOD_INVALID"
@@ -82,6 +87,7 @@ class InvoiceAlreadyInStatus(FinanceException, ConflictError):
 
 __all__ = [
     "BudgetAlreadyClosed",
+    "BudgetExceeded",
     "BudgetNotFound",
     "CannotConfirmOwnPayment",
     "ExpenseNotFound",

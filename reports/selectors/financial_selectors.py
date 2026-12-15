@@ -14,24 +14,31 @@ from programs.models import AirtimeSlot
 
 
 def top_revenue_generating_programs(*, start, end, limit=10):
-    """Programs ranked by confirmed revenue in a period."""
+    """Programs ranked by confirmed revenue in a period.
+
+    Revenue is attributed through the invoice's program. Invoices
+    raised without a program are grouped under program_id None
+    ("Unassigned") so the totals still add up.
+    """
     rows = (
         Payment.objects
         .filter(
             confirmed_at__isnull=False,
             received_at__gte=start,
             received_at__lte=end,
-            invoice__airtime_slot__isnull=True,  # placeholder — see note
         )
-        .values("invoice__client_id")
+        .values("invoice__program_id", "invoice__program__name")
         .annotate(total=Sum("amount"))
         .order_by("-total")[:limit]
     )
-    # Simplification: revenue is grouped by client at this stage. The
-    # program-level breakdown requires the airtime-invoice link that
-    # is not yet modelled. When that link exists, join on
-    # invoice → airtime_slot → program and group by program.
-    return list(rows)
+    return [
+        {
+            "program_id": row["invoice__program_id"],
+            "program_name": row["invoice__program__name"] or "Unassigned",
+            "total": row["total"],
+        }
+        for row in rows
+    ]
 
 
 def top_clients_by_revenue(*, start, end, limit=10):

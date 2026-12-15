@@ -48,4 +48,19 @@ class User(AbstractUser):
 
     @property
     def compiled_permissions(self):
-        return compile_permissions_for_role(self.role)
+        """Role permissions, then this user's overrides (UserPermission):
+        a granted override adds the code, a revoked one removes it."""
+        cached = getattr(self, "_compiled_permissions_cache", None)
+        if cached is not None:
+            return cached
+        codes = set(compile_permissions_for_role(self.role))
+        if self.pk:
+            for code, granted in self.custom_permissions.filter(
+                is_deleted=False,
+            ).values_list("permission_code", "granted"):
+                if granted:
+                    codes.add(code)
+                else:
+                    codes.discard(code)
+        self._compiled_permissions_cache = frozenset(codes)
+        return self._compiled_permissions_cache

@@ -1,4 +1,4 @@
-from rest_framework import permissions, viewsets
+from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -12,16 +12,36 @@ from clients.api.serializers import (
 from clients.constants import ClientStatus
 from clients.selectors.client_selectors import get_status_history, list_clients
 from clients.services.client_service import transition_client_status
+from core.constants.roles.role_groups import (
+    CLIENT_DESK,
+    CLIENT_STATUS_AUTHORITIES,
+    CLIENT_VIEWERS,
+    EXECUTIVE,
+)
+from core.permissions import RoleRequired
+
+CanViewClients = RoleRequired(CLIENT_VIEWERS)
+CanWriteClients = RoleRequired(CLIENT_DESK)
+CanChangeClientStatus = RoleRequired(CLIENT_STATUS_AUTHORITIES)
+CanDeleteClients = RoleRequired(EXECUTIVE)
 
 
 class ClientViewSet(viewsets.ModelViewSet):
     """List is lean; retrieve/create/update return the full nested
     payload including contacts."""
 
-    permission_classes = [permissions.IsAuthenticated]
     filterset_class = ClientFilterSet
     search_fields = ["company_name", "first_name", "last_name", "client_code", "phone_number", "email"]
     ordering_fields = ["created_at", "company_name", "last_name", "status"]
+
+    def get_permissions(self):
+        if self.action in {"suspend", "blacklist", "reactivate"}:
+            return [CanChangeClientStatus()]
+        if self.action == "destroy":
+            return [CanDeleteClients()]
+        if self.action in {"create", "update", "partial_update"}:
+            return [CanWriteClients()]
+        return [CanViewClients()]
 
     def get_queryset(self):
         return list_clients(search=self.request.query_params.get("search"))

@@ -25,15 +25,18 @@ overlap check.
 """
 from __future__ import annotations
 
+from django.db import transaction
 from django.utils import timezone
 
 from clients.constants import ClientStatus
 from clients.exceptions import ClientNotFound
 from clients.models import Client
 from core.constants.choices import ApprovalStatus
+from core.exceptions import PermissionDenied
 from core.services.audit import record_audit_log
 from programs.constants import ClearanceStatus
 from programs.exceptions import (
+    AirtimeSlotAlreadyCompleted,
     AirtimeOverlap,
     AirtimeSlotAlreadyCleared,
     AirtimeSlotNotCleared,
@@ -70,7 +73,7 @@ def register_payment_confirmation_checker(fn):
     _payment_confirmation_checker = fn
 
 
-def _assert_payment_confirmed(*, client, scheduled_start):
+def _assert_payment_confirmed(*, client, scheduled_start, program=None):
     """Gate 3 of §2.E. Raises PaymentGateNotSatisfied if the payment
     cannot be verified — including the case where Finance has not yet
     installed its checker."""
@@ -84,7 +87,7 @@ def _assert_payment_confirmed(*, client, scheduled_start):
         )
 
     if not _payment_confirmation_checker(
-        client=client, scheduled_start=scheduled_start
+        client=client, scheduled_start=scheduled_start, program=program,
     ):
         raise PaymentGateNotSatisfied()
 
@@ -115,6 +118,7 @@ def _primary_presenter_for(program):
 # PUBLIC OPERATIONS
 # =============================================================================
 
+@transaction.atomic
 def create_airtime_slot(
     *,
     program_id,
@@ -171,6 +175,7 @@ def create_airtime_slot(
     _assert_payment_confirmed(
         client=client,
         scheduled_start=scheduled_start,
+        program=program,
     )
 
     # --- Overlap check -----------------------------------------------------
@@ -209,17 +214,48 @@ def create_airtime_slot(
     return slot
 
 
+def _assert_still_airable(slot):
+    """Re-check the three §2.E gates on an existing slot.
+
+    Scheduling checks them once, but things change between booking and
+    airing: a refund can be paid out, a client suspended, a program
+    rejected. Clearing and logging a slot both call this, so a slot
+    that no longer qualifies cannot be cleared or recorded as aired.
+    """
+    program = slot.program
+    client = slot.client
+    if program.approval_status != ApprovalStatus.APPROVED:
+        raise ProgramNotApproved()
+    if client.status != ClientStatus.ACTIVE:
+        raise ClientNotActive()
+    _assert_payment_confirmed(client=client, scheduled_start=slot.scheduled_start, program=program)
+
+
+def _lock_slot(slot_id):
+    slot = (
+        AirtimeSlot.objects.select_for_update()
+        .select_related("program", "client")
+        .filter(pk=slot_id)
+        .first()
+    )
+    if slot is None:
+        raise AirtimeSlotNotFound()
+    return slot
+
+
+@transaction.atomic
 def clear_airtime_slot(*, slot_id, actor):
-    """Mark a slot as cleared for broadcast. Idempotent guard.
+    """Mark a slot cleared to air (§2.E "Clearance status").
 
     Raises:
         AirtimeSlotNotFound
         AirtimeSlotAlreadyCleared
+        ProgramNotApproved / ClientNotActive / PaymentGateNotSatisfied
     """
-    slot = _get_slot(slot_id)
-
+    slot = _lock_slot(slot_id)
     if slot.clearance_status == ClearanceStatus.CLEARED:
         raise AirtimeSlotAlreadyCleared()
+    _assert_still_airable(slot)
 
     slot.clearance_status = ClearanceStatus.CLEARED
     slot.cleared_by = actor
@@ -229,28 +265,39 @@ def clear_airtime_slot(*, slot_id, actor):
         "clearance_status", "cleared_by", "cleared_at",
         "updated_by", "updated_at",
     ])
-
     record_audit_log(
         actor=actor,
         action="airtime_slot.cleared",
         entity="programs.AirtimeSlot",
         entity_id=slot.pk,
+        extra={"program_id": slot.program_id, "client_id": slot.client_id},
     )
     return slot
 
 
-def log_airtime_completion(*, slot_id, actor, notes=""):
-    """§2.E step 9 — the airing has happened.
+@transaction.atomic
+def log_airtime_completion(*, slot_id, actor, notes="", restrict_to_own=False):
+    """Record that a cleared slot aired (§2.E "Program airs → Completion logged").
+
+    ``restrict_to_own`` is set for presenters/producers: they may only
+    log slots they present.
 
     Raises:
         AirtimeSlotNotFound
         AirtimeSlotNotCleared — a slot cannot be marked complete before
         it is cleared. This is the operational reflection of §2.E.
+        AirtimeSlotAlreadyCompleted
+        PermissionDenied — not the presenter of this slot
+        ProgramNotApproved / ClientNotActive / PaymentGateNotSatisfied
     """
-    slot = _get_slot(slot_id)
-
+    slot = _lock_slot(slot_id)
+    if restrict_to_own and actor.pk not in {slot.presenter_id, slot.program.presenter_id, slot.program.producer_id}:
+        raise PermissionDenied(message="You can only log airtime for programs you present or produce.")
     if slot.clearance_status != ClearanceStatus.CLEARED:
         raise AirtimeSlotNotCleared()
+    if slot.completion_logged_at is not None:
+        raise AirtimeSlotAlreadyCompleted()
+    _assert_still_airable(slot)
 
     slot.completion_logged_at = timezone.now()
     slot.completion_notes = notes
@@ -260,7 +307,6 @@ def log_airtime_completion(*, slot_id, actor, notes=""):
         "completion_logged_at", "completion_notes",
         "completed_by", "updated_by", "updated_at",
     ])
-
     record_audit_log(
         actor=actor,
         action="airtime_slot.completed",

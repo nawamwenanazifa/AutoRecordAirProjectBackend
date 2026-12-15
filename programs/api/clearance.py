@@ -1,100 +1,72 @@
-from rest_framework import permissions, status, viewsets
+"""
+programs/api/clearance.py
+=========================
+POST /programs/clearance/{id}/approve/  {"action": ..., "comment"/"reason": ...}
+
+Program-level approval by the Programs Director (§2.B "Program approval
+workflow").
+
+Payment confirmation and clearance to air are NOT program-level flags:
+a program is a show in the station's catalogue, and many clients book
+slots on it. Payment is confirmed per invoice by Finance
+(/finance/payments/{id}/confirm/), and each airtime slot is cleared
+(/programs/airtime-slots/{id}/clear/) only after the three §2.E gates
+pass for that slot's client. The old "confirm_payment" and "clear"
+actions here set booleans that were not tied to any payment, so they
+are refused with a pointer to the real endpoints.
+"""
+from django.shortcuts import get_object_or_404
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django.shortcuts import get_object_or_404
 
-from core.constants.choices import ApprovalStatus
-from core.constants.roles.roles import (
-    ACCOUNTANT,
-    DIRECTOR,
-    FINANCE,
-    PROGRAMS_DIRECTOR,
-    STATION_MANAGER,
-)
+from programs.api.permissions import CanApproveProgram
 from programs.api.serializers import ProgramDetailSerializer
 from programs.models import Program
-from programs.services import approve_program
-
-
-_ACTION_ROLES = {
-    "confirm_payment": frozenset({FINANCE, ACCOUNTANT, STATION_MANAGER, DIRECTOR}),
-    "director_approve": frozenset({PROGRAMS_DIRECTOR, DIRECTOR}),
-    "clear": frozenset({PROGRAMS_DIRECTOR, DIRECTOR, STATION_MANAGER}),
-}
-
-
-class ClearanceActionPermission(permissions.BasePermission):
-    def has_permission(self, request, view):
-        allowed_roles = _ACTION_ROLES.get(request.data.get("action"))
-        if allowed_roles is None:
-            return True
-        return bool(
-            getattr(request.user, "active_role_slugs", frozenset()) & allowed_roles
-        )
+from programs.services import approve_program, reject_program
 
 
 class ApproveProgramView(viewsets.ViewSet):
-    permission_classes = [permissions.IsAuthenticated, ClearanceActionPermission]
+    permission_classes = [CanApproveProgram]
 
     @action(detail=True, methods=["post"], url_path="approve")
     def approve(self, request, pk=None):
-        program = get_object_or_404(Program, pk=pk)
+        get_object_or_404(Program, pk=pk)
         action_name = request.data.get("action")
 
-        if action_name == "confirm_payment":
-            if program.payment_confirmed:
-                return Response(
-                    {"error": "Payment confirmation already done."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            program.payment_confirmed = True
-            program.updated_by = request.user
-            program.save(update_fields=["payment_confirmed", "updated_by", "updated_at"])
-            message = "Payment confirmed."
-
-        elif action_name == "director_approve":
-            if not program.payment_confirmed:
-                return Response(
-                    {"error": "Payment must be confirmed before program approval."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if program.approval_status == ApprovalStatus.APPROVED:
-                return Response(
-                    {"error": "Program approval already done."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+        if action_name == "director_approve":
             program = approve_program(
                 program_id=pk,
                 actor=request.user,
                 comment=request.data.get("comment", ""),
             )
             message = "Program approved."
-
-        elif action_name == "clear":
-            if program.approval_status != ApprovalStatus.APPROVED:
-                return Response(
-                    {"error": "Program must be approved before it can be cleared."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            if program.is_cleared:
-                return Response(
-                    {"error": "Program clearance already done."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            program.is_cleared = True
-            program.updated_by = request.user
-            program.save(update_fields=["is_cleared", "updated_by", "updated_at"])
-            message = "Program cleared to air."
-
+        elif action_name == "reject":
+            program = reject_program(
+                program_id=pk,
+                actor=request.user,
+                reason=request.data.get("reason") or request.data.get("comment", ""),
+            )
+            message = "Program rejected."
+        elif action_name in {"confirm_payment", "clear"}:
+            return Response(
+                {
+                    "error": (
+                        "Payment confirmation and clearance are per booking, not per program. "
+                        "Confirm the client's payment in Finance > Payments, then clear the "
+                        "airtime slot in Airtime."
+                    ),
+                    "code": "USE_SLOT_CLEARANCE",
+                },
+                status=status.HTTP_410_GONE,
+            )
         else:
             return Response(
-                {"error": "Invalid action."},
+                {"error": "Invalid action. Use 'director_approve' or 'reject'."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         return Response({
             "message": message,
-            **ProgramDetailSerializer(
-                program, context={"request": request}
-            ).data,
+            **ProgramDetailSerializer(program, context={"request": request}).data,
         })

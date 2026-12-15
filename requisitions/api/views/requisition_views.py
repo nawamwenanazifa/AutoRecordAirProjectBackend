@@ -16,7 +16,6 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.models import User
 from requisitions.api.filters import RequisitionFilter
 from requisitions.api.permissions import (
     CanApproveRequisition,
@@ -132,8 +131,10 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        target_user_id = data.get("requester") or request.user.pk
-        requester = User.objects.get(pk=target_user_id)
+        # The requester is always the signed-in user. Raising a
+        # requisition in someone else's name would defeat the
+        # no-self-approval rule and the audit trail (§5.A, §11).
+        requester = request.user
 
         req = create_requisition(
             requester=requester,
@@ -282,6 +283,7 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"], url_path="comment")
     def add_comment_action(self, request, pk=None):
         """POST /requisitions/{id}/comment/ — attach a comment."""
+        self.get_object()  # 404 unless the caller can see this requisition
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         comment = add_comment(
@@ -300,6 +302,7 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
     )
     def attach_document_action(self, request, pk=None):
         """POST /requisitions/{id}/attach_document/ — multipart upload."""
+        self.get_object()  # 404 unless the caller can see this requisition
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         doc = attach_document(

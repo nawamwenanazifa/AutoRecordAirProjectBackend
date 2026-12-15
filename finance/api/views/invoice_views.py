@@ -9,7 +9,6 @@ number is generated and the lifecycle begins.
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
 
 from finance.api.filters import InvoiceFilter
 from finance.api.permissions import (
@@ -26,13 +25,12 @@ from finance.api.serializers import (
 from finance.models import Invoice
 from finance.selectors import list_invoices
 from finance.services import cancel_invoice, issue_invoice
-from products.models import Enrollment, EnrollmentStatus
+from products.models import Enrollment
 
 
 class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Invoice.objects.all()
     filterset_class = InvoiceFilter
-    permission_classes = [IsAuthenticated] # 👈 Added this to ensure base auth works
 
     def get_queryset(self):
         user = self.request.user
@@ -55,7 +53,7 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_permissions(self):
         if self.action == "issue":
-            return [IsAuthenticated()] # 👈 Allows Accountant to bypass the strict permission
+            return [CanRecordInvoices()]
         if self.action == "cancel":
             return [CanRecordFinance()]
         return [CanViewInvoices()]
@@ -66,6 +64,10 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+
+        enrollment_id = data.get("enrollment") or request.data.get("enrollment_id")
+        enrollment = Enrollment.objects.select_related("product").filter(id=enrollment_id).first() if enrollment_id else None
+        program_id = data.get("program") or (enrollment.product.program_id if enrollment and enrollment.product else None)
 
         # 1. Create the invoice
         invoice = issue_invoice(
@@ -78,18 +80,15 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
             due_at=data.get("due_at"),
             description=data.get("description", ""),
             actor=request.user,
+            program_id=program_id,
         )
 
-        # 2. Update the Enrollment status to CONFIRMED
-        enrollment_id = request.data.get("enrollment") or request.data.get("enrollment_id")
-        if enrollment_id:
-            try:
-                enrollment = Enrollment.objects.get(id=enrollment_id)
-                enrollment.status = EnrollmentStatus.CONFIRMED 
-                enrollment.invoice = invoice
-                enrollment.save()
-            except Enrollment.DoesNotExist:
-                pass
+        # 2. Link the invoice to the enrollment. The enrollment's status is
+        # NOT changed here: confirming it is the accountant's separate
+        # maker-checker step (/products/enrollments/{id}/confirm/).
+        if enrollment is not None:
+            enrollment.invoice = invoice
+            enrollment.save(update_fields=["invoice", "updated_at"])
 
         return Response(
             InvoiceDetailSerializer(invoice).data,
