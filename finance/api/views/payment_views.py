@@ -12,7 +12,14 @@ from rest_framework.response import Response
 
 from core.utils.pdf_generator import generate_payment_receipt_pdf
 from finance.api.filters import PaymentFilter
-from finance.api.permissions import CanConfirmPayment, CanRecordPayment, CanViewFinance, CanViewInvoices
+from finance.api.permissions import (
+    CanConfirmPayment,
+    CanRecordAnyPayment,
+    CanSendClientSms,
+    CanViewFinance,
+    CanViewInvoices,
+    assert_can_record_method,
+)
 from finance.api.serializers import (
     PaymentCreateSerializer,
     PaymentDetailSerializer,
@@ -42,7 +49,10 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_permissions(self):
         if self.action == "record":
-            return [CanRecordPayment()]
+            # Front desk: cash only. Other methods: accountant's desk.
+            return [CanRecordAnyPayment()]
+        if self.action == "send_sms":
+            return [CanSendClientSms()]
         if self.action in {"confirm", "reject"}:
             return [CanConfirmPayment()]
         if self.action in {"receipts", "download_receipt"}:
@@ -56,6 +66,7 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        assert_can_record_method(request.user, data["method"])
 
         payment = record_payment(
             invoice_id=data["invoice"],
@@ -87,6 +98,22 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
             actor=request.user,
             reason=serializer.validated_data.get("reason", ""),
         )
+        return Response(PaymentDetailSerializer(payment).data)
+
+    @action(detail=True, methods=["post"])
+    def send_sms(self, request, pk=None):
+        """POST /finance/payments/{id}/send_sms/ — text the client again.
+
+        Sends the official receipt once the payment is confirmed, the
+        proof-of-payment message before that.
+        """
+        from sms.services import notify_payment_receipt, notify_payment_received
+
+        payment = self.get_object()
+        if payment.confirmed_at:
+            notify_payment_receipt(payment, actor=request.user)
+        else:
+            notify_payment_received(payment, actor=request.user)
         return Response(PaymentDetailSerializer(payment).data)
 
     @action(detail=True, methods=["get"])

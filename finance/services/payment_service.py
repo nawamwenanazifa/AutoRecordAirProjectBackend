@@ -6,8 +6,10 @@ Payment recording and confirmation (§2.C).
 
 Workflow:
 
-    record_payment   — log money received, unconfirmed
-    confirm_payment  — Finance signs off; generates receipt;
+    record_payment   — log money received, unconfirmed; texts the
+                       client proof of payment straight away
+    confirm_payment  — Finance signs off; generates receipt and texts
+                       its number to the client;
                        recalculates invoice status; unlocks airtime
     reject_payment   — Finance refuses; soft-deletes the record
 
@@ -22,6 +24,8 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from core.constants.choices import PaymentMethod  # noqa: F401 — re-exported for callers
+from django.conf import settings
+
 from core.services.audit import record_audit_log
 from core.services.identifiers import generate_reference_number
 from finance.constants import InvoiceStatus
@@ -153,6 +157,11 @@ def record_payment(
             "method": method,
         },
     )
+
+    # Proof of payment to the client's registered number, sent as soon
+    # as this transaction commits (sms.services).
+    from sms.services import notify_payment_received
+    notify_payment_received(payment, actor=actor)
     return payment
 
 
@@ -203,6 +212,10 @@ def confirm_payment(*, payment_id, actor):
             "receipt_number": payment.receipt_number,
         },
     )
+
+    if getattr(settings, "SMS_SEND_RECEIPT_ON_CONFIRM", True):
+        from sms.services import notify_payment_receipt
+        notify_payment_receipt(payment, actor=actor)
     return payment
 
 

@@ -6,6 +6,9 @@ Invoice endpoints. No generic POST — the `issue` action is the only
 creation path, because issuing an invoice is where the reference
 number is generated and the lifecycle begins.
 """
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -14,8 +17,10 @@ from finance.api.filters import InvoiceFilter
 from finance.api.permissions import (
     CanRecordFinance,
     CanRecordInvoices,
+    CanSendClientSms,
     CanViewInvoices,
 )
+from finance.constants import InvoiceStatus
 from finance.api.serializers import (
     InvoiceCancelSerializer,
     InvoiceCreateSerializer,
@@ -26,6 +31,9 @@ from finance.models import Invoice
 from finance.selectors import list_invoices
 from finance.services import cancel_invoice, issue_invoice
 from products.models import Enrollment
+
+REMINDER_DUE_SOON_DAYS = 3
+REMINDER_LIST_SIZE = 5
 
 
 class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
@@ -52,8 +60,10 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
         return InvoiceDetailSerializer
 
     def get_permissions(self):
-        if self.action == "issue":
+        if self.action in {"issue", "reminders"}:
             return [CanRecordInvoices()]
+        if self.action == "send_sms":
+            return [CanSendClientSms()]
         if self.action == "cancel":
             return [CanRecordFinance()]
         return [CanViewInvoices()]
@@ -106,3 +116,75 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
             reason=serializer.validated_data["reason"],
         )
         return Response(InvoiceDetailSerializer(invoice).data)
+    @action(detail=True, methods=["post"])
+    def send_sms(self, request, pk=None):
+        """POST /finance/invoices/{id}/send_sms/ — text the client the
+        invoice, or a reminder of what is still unpaid."""
+        from core.exceptions import BusinessRuleViolation
+        from sms.services import notify_invoice_issued, notify_invoice_reminder
+
+        invoice = self.get_object()
+        if invoice.status in {InvoiceStatus.CANCELLED, InvoiceStatus.PAID, InvoiceStatus.DRAFT}:
+            raise BusinessRuleViolation(
+                message=f"A {invoice.get_status_display().lower()} invoice is not sent to the client.",
+                code="FINANCE_INVOICE_NOT_SENDABLE",
+            )
+        if invoice.confirmed_paid_total > 0:
+            notify_invoice_reminder(invoice, actor=request.user)
+        else:
+            notify_invoice_issued(invoice, actor=request.user)
+        return Response(InvoiceDetailSerializer(invoice).data)
+
+    @action(detail=False, methods=["get"])
+    def reminders(self, request):
+        """GET /finance/invoices/reminders/ — the accountant's invoicing to-do
+        for the dashboard: orders with no invoice yet, invoices past due,
+        invoices due within ``REMINDER_DUE_SOON_DAYS`` and drafts."""
+        from products.models import EnrollmentStatus
+
+        today = timezone.localdate()
+        open_statuses = [InvoiceStatus.ISSUED, InvoiceStatus.PARTIAL, InvoiceStatus.OVERDUE]
+        invoices = Invoice.objects.select_related("client")
+
+        to_invoice = (
+            Enrollment.objects.filter(is_deleted=False, invoice__isnull=True)
+            .exclude(status=EnrollmentStatus.CANCELLED)
+            .select_related("client", "product")
+            .order_by("created_at")
+        )
+        overdue = invoices.filter(status__in=open_statuses, due_at__lt=today).order_by("due_at")
+        due_soon = invoices.filter(
+            status__in=open_statuses, due_at__gte=today,
+            due_at__lte=today + timedelta(days=REMINDER_DUE_SOON_DAYS),
+        ).order_by("due_at")
+        drafts = invoices.filter(status=InvoiceStatus.DRAFT).order_by("created_at")
+
+        def invoice_rows(qs):
+            return [{
+                "id": str(i.pk),
+                "reference_number": i.reference_number,
+                "client_display": i.client.display_name,
+                "amount": str(i.amount),
+                "currency": i.currency,
+                "due_at": i.due_at,
+                "outstanding_balance": str(i.outstanding_balance),
+            } for i in qs[:REMINDER_LIST_SIZE]]
+
+        orders = [{
+            "id": str(e.pk),
+            "client": str(e.client_id),
+            "client_display": e.client.display_name if e.client else "",
+            "product_display": getattr(e.product, "name", ""),
+            "total_bill": e.total_bill if e.product else None,
+            "booking_start": e.booking_start,
+            "booking_end": e.booking_end,
+            "created_at": e.created_at,
+        } for e in to_invoice[:REMINDER_LIST_SIZE]]
+
+        return Response({
+            "orders_to_invoice": {"count": to_invoice.count(), "items": orders},
+            "overdue": {"count": overdue.count(), "items": invoice_rows(overdue)},
+            "due_soon": {"count": due_soon.count(), "items": invoice_rows(due_soon),
+                         "days": REMINDER_DUE_SOON_DAYS},
+            "drafts": {"count": drafts.count(), "items": invoice_rows(drafts)},
+        })

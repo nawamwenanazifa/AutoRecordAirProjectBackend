@@ -12,6 +12,7 @@ in programs uses to decide whether a scheduled airtime is covered.
 """
 from __future__ import annotations
 
+from django.conf import settings
 from django.utils import timezone
 
 from clients.exceptions import ClientNotFound
@@ -96,6 +97,10 @@ def issue_invoice(
             "reference_number": reference,
         },
     )
+
+    if getattr(settings, "SMS_SEND_ON_INVOICE_ISSUE", True):
+        from sms.services import notify_invoice_issued
+        notify_invoice_issued(invoice, actor=actor)
     return invoice
 
 

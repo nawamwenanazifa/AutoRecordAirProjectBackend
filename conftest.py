@@ -24,3 +24,14 @@ def django_db_setup(django_db_setup, django_db_blocker):
     """Run migrations (via parent), then seed roles once for the session."""
     with django_db_blocker.unblock():
         call_command("seed_roles")
+
+@pytest.fixture(autouse=True)
+def _sms_in_memory(settings):
+    """Client SMS go to an in-memory outbox in tests, sent inline."""
+    from sms.backends import locmem
+
+    settings.SMS_BACKEND = "sms.backends.locmem.LocMemSmsBackend"
+    settings.SMS_SEND_IN_BACKGROUND = False
+    settings.SMS_ENABLED = True
+    locmem.outbox.clear()
+    yield locmem.outbox
