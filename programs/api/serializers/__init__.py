@@ -3,6 +3,8 @@ from programs.api.serializers.airtime_slot_serializers import (  # noqa: F401
     AirtimeSlotCreateSerializer,
     AirtimeSlotDetailSerializer,
     AirtimeSlotListSerializer,
+    CustomerConfirmationSerializer,
+    ShowLogSerializer,
 )
 from programs.api.serializers.presenter_assignment_serializers import (  # noqa: F401
     PresenterAssignmentCreateSerializer,
@@ -21,6 +23,8 @@ __all__ = [
     "AirtimeSlotCreateSerializer",
     "AirtimeSlotDetailSerializer",
     "AirtimeSlotListSerializer",
+    "CustomerConfirmationSerializer",
+    "ShowLogSerializer",
     "PresenterAssignmentCreateSerializer",
     "PresenterAssignmentSerializer",
     "ProgramApprovalActionSerializer",

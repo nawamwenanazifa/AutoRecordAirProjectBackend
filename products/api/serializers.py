@@ -54,6 +54,20 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         source="product.name",
         read_only=True,
     )
+    product_category = serializers.CharField(
+        source="product.get_category_display",
+        read_only=True,
+    )
+    product_program = serializers.UUIDField(
+        source="product.program_id",
+        read_only=True,
+        allow_null=True,
+    )
+    product_program_name = serializers.CharField(
+        source="product.program.name",
+        read_only=True,
+        default=None,
+    )
     product_price = serializers.DecimalField(
         source="product.final_price", 
         max_digits=12,
@@ -87,6 +101,9 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "client_code",
             "product",
             "product_name",
+            "product_category",
+            "product_program",
+            "product_program_name",
             "product_price",
             "total_bill",
             "enrolled_by_name",

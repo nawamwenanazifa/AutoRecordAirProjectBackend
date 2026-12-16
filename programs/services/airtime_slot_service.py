@@ -32,11 +32,18 @@ from clients.constants import ClientStatus
 from clients.exceptions import ClientNotFound
 from clients.models import Client
 from core.constants.choices import ApprovalStatus
-from core.exceptions import PermissionDenied
+from core.exceptions import PermissionDenied, ValidationError
 from core.services.audit import record_audit_log
-from programs.constants import ClearanceStatus
+from programs.constants import (
+    ClearanceStatus,
+    ConfirmationChannel,
+    CustomerConfirmationStatus,
+)
 from programs.exceptions import (
     AirtimeSlotAlreadyCompleted,
+    AirtimeSlotNotAired,
+    CustomerConfirmationLocked,
+    EnrollmentNotSchedulable,
     AirtimeOverlap,
     AirtimeSlotAlreadyCleared,
     AirtimeSlotNotCleared,
@@ -127,6 +134,7 @@ def create_airtime_slot(
     scheduled_end,
     presenter=None,
     ad_copy="",
+    enrollment_id=None,
     actor,
 ):
     """Create a scheduled airtime slot. All three §2.E gates apply.
@@ -141,6 +149,11 @@ def create_airtime_slot(
         The airtime window. Must be timezone-aware.
     presenter : accounts.User, optional
         Overrides the program's primary presenter if set.
+    enrollment_id : UUID, optional
+        The client order this airing fulfils. It must belong to the same
+        client and be ready for scheduling (or already scheduled, for an
+        order that airs more than once). A ready order moves to
+        Scheduled in the same transaction.
     actor : accounts.User
         The user performing the action. Recorded in the audit trail.
 
@@ -162,6 +175,21 @@ def create_airtime_slot(
     client = Client.objects.filter(pk=client_id).first()
     if client is None:
         raise ClientNotFound()
+
+    # --- Resolve the order being fulfilled, if any ---------------------------
+    enrollment = None
+    if enrollment_id is not None:
+        from products.models import Enrollment, EnrollmentStatus
+
+        enrollment = (
+            Enrollment.objects.select_for_update()
+            .filter(pk=enrollment_id, client_id=client.pk)
+            .first()
+        )
+        if enrollment is None or enrollment.status not in (
+            EnrollmentStatus.READY_FOR_SCHEDULING, EnrollmentStatus.SCHEDULED,
+        ):
+            raise EnrollmentNotSchedulable()
 
     # --- Gate 1: Director approval (§2.B) ----------------------------------
     if program.approval_status != ApprovalStatus.APPROVED:
@@ -190,6 +218,7 @@ def create_airtime_slot(
     slot = AirtimeSlot.objects.create(
         program=program,
         client=client,
+        enrollment=enrollment,
         scheduled_start=scheduled_start,
         scheduled_end=scheduled_end,
         presenter=effective_presenter,
@@ -209,8 +238,14 @@ def create_airtime_slot(
             "client_id": str(client.pk),
             "scheduled_start": scheduled_start.isoformat(),
             "scheduled_end": scheduled_end.isoformat(),
+            "enrollment_id": enrollment.pk if enrollment else None,
         },
     )
+
+    if enrollment is not None and enrollment.status != EnrollmentStatus.SCHEDULED:
+        enrollment.status = EnrollmentStatus.SCHEDULED
+        enrollment.updated_by = actor
+        enrollment.save(update_fields=["status", "updated_by", "updated_at"])
     return slot
 
 
@@ -317,8 +352,63 @@ def log_airtime_completion(*, slot_id, actor, notes="", restrict_to_own=False):
     return slot
 
 
+@transaction.atomic
+def record_customer_confirmation(
+    *, slot_id, actor, status, channel, contact_name="", note="",
+):
+    """Record the customer's word on an aired show (the customer show log).
+
+    The customer either confirms the show was done or disputes it. Staff
+    record what the customer said, how it reached them and who said it.
+    A dispute can later be turned into a confirmation once resolved; a
+    confirmation is final.
+
+    Raises:
+        AirtimeSlotNotFound
+        AirtimeSlotNotAired        — the show has not been logged as aired
+        CustomerConfirmationLocked — the customer already confirmed it
+        ValidationError            — bad status or channel, or a dispute with no note
+    """
+    if status not in (CustomerConfirmationStatus.CONFIRMED, CustomerConfirmationStatus.DISPUTED):
+        raise ValidationError(message="Status must be 'confirmed' or 'disputed'.")
+    if channel not in ConfirmationChannel.values:
+        raise ValidationError(message="Say how the customer confirmed (phone, in person, SMS, WhatsApp or email).")
+    note = (note or "").strip()
+    if status == CustomerConfirmationStatus.DISPUTED and not note:
+        raise ValidationError(message="Write down what the customer disputes.")
+
+    slot = _lock_slot(slot_id)
+    if slot.completion_logged_at is None:
+        raise AirtimeSlotNotAired()
+    if slot.customer_confirmation_status == CustomerConfirmationStatus.CONFIRMED:
+        raise CustomerConfirmationLocked()
+
+    slot.customer_confirmation_status = status
+    slot.customer_confirmed_at = timezone.now()
+    slot.customer_contact_name = (contact_name or "").strip()[:150]
+    slot.customer_confirmation_channel = channel
+    slot.customer_confirmation_note = note
+    slot.customer_confirmation_recorded_by = actor
+    slot.updated_by = actor
+    slot.save(update_fields=[
+        "customer_confirmation_status", "customer_confirmed_at",
+        "customer_contact_name", "customer_confirmation_channel",
+        "customer_confirmation_note", "customer_confirmation_recorded_by",
+        "updated_by", "updated_at",
+    ])
+    record_audit_log(
+        actor=actor,
+        action=f"airtime_slot.customer_{status}",
+        entity="programs.AirtimeSlot",
+        entity_id=slot.pk,
+        extra={"client_id": str(slot.client_id), "channel": channel, "note": note},
+    )
+    return slot
+
+
 __all__ = [
     "clear_airtime_slot",
+    "record_customer_confirmation",
     "create_airtime_slot",
     "log_airtime_completion",
     "register_payment_confirmation_checker",
