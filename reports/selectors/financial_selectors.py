@@ -9,7 +9,7 @@ from django.db.models import Count, Sum
 from django.db.models.functions import TruncMonth
 
 from clients.models import Client
-from finance.models import Expense, Invoice, Payment
+from finance.models import Expense, Payment
 from programs.models import AirtimeSlot
 
 
@@ -144,31 +144,19 @@ def department_cost_vs_revenue(*, start, end):
 
 
 def outstanding_balances(*, limit=50):
-    """Clients with unpaid invoice balance, largest first.
+    """Clients with an unpaid invoice balance, largest first.
 
-    Confirmed payments subtract from the invoice total; the difference
-    is the outstanding balance.
+    The balance is what is left after confirmed payments, from the
+    receivables report, so both always agree.
     """
-    rows = (
-        Invoice.objects
-        .filter(status__in=["issued", "partial", "overdue"])
-        .values(
-            "client_id",
-            "client__company_name",
-            "client__first_name",
-            "client__last_name",
-        )
-        .annotate(invoice_total=Sum("amount"))
-        .order_by("-invoice_total")[:limit]
-    )
+    from reports.selectors.ledger_selectors import receivables_report
+
+    rows = receivables_report()["by_client"][:limit]
     return [
         {
-            "client_id": str(row["client_id"]),
-            "client_name": (
-                row["client__company_name"]
-                or f"{row['client__first_name']} {row['client__last_name']}".strip()
-            ),
-            "outstanding_total": float(row["invoice_total"] or 0),
+            "client_id": row["client_id"],
+            "client_name": row["name"],
+            "outstanding_total": float(row["total"]),
         }
         for row in rows
     ]

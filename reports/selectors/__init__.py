@@ -7,6 +7,10 @@ from reports.selectors.financial_selectors import (  # noqa: F401
     top_clients_by_revenue,
     top_revenue_generating_programs,
 )
+from reports.selectors.ledger_selectors import (  # noqa: F401
+    payables_report,
+    receivables_report,
+)
 from reports.selectors.operational_selectors import (  # noqa: F401
     airtime_utilization,
     department_performance,
@@ -30,6 +34,9 @@ __all__ = [
     "payment_method_breakdown",
     "top_clients_by_revenue",
     "top_revenue_generating_programs",
+    # Receivables and payables
+    "payables_report",
+    "receivables_report",
     # Operational
     "airtime_utilization",
     "department_performance",

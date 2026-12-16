@@ -141,6 +141,7 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
             currency=data.get("currency", "UGX"),
             department_id=data.get("department"),
             budget_line=data.get("budget_line", ""),
+            payee=data.get("payee", ""),
             actor=request.user,
         )
         return Response(
@@ -153,10 +154,14 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
         """PATCH /requisitions/{id}/update_draft/"""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        # The service takes department_id; the API field is "department".
+        if "department" in data:
+            data["department_id"] = data.pop("department")
         req = update_draft(
             requisition_id=pk,
             actor=request.user,
-            **serializer.validated_data,
+            **data,
         )
         return Response(RequisitionDetailSerializer(req).data)
 

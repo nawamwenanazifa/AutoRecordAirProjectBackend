@@ -108,6 +108,7 @@ def create_requisition(
     currency="UGX",
     department_id=None,
     budget_line="",
+    payee="",
 ):
     """Create a requisition in DRAFT state.
 
@@ -131,6 +132,8 @@ def create_requisition(
         Attaches the requisition to a department for reporting.
     budget_line : str, optional
         Free-text reference to a budget line (§4 "Budget Line").
+    payee : str, optional
+        Supplier or person to be paid; blank means the requester.
 
     Raises
     ------
@@ -161,6 +164,7 @@ def create_requisition(
         amount_requested=amount,
         currency=currency,
         budget_line=budget_line,
+        payee=(payee or "").strip(),
         status=RequisitionStatus.DRAFT,
         created_by=actor,
         updated_by=actor,
@@ -191,6 +195,7 @@ def update_draft(
     amount=None,
     department_id=None,
     budget_line=None,
+    payee=None,
 ):
     """Update an existing DRAFT requisition. Only supplied fields change.
 
@@ -215,6 +220,7 @@ def update_draft(
         ("justification", justification),
         ("amount_requested", amount),
         ("budget_line", budget_line),
+        ("payee", payee.strip() if payee is not None else None),
     ):
         if value is not None and getattr(req, field) != value:
             setattr(req, field, value)
