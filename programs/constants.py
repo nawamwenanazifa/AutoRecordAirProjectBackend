@@ -23,4 +23,25 @@ class ClearanceStatus(models.TextChoices):
     BLOCKED = "blocked", "Blocked"
 
 
-__all__ = ["ClearanceStatus"]
+class CustomerConfirmationStatus(models.TextChoices):
+    """Whether the customer has confirmed that an aired show really ran.
+
+    PENDING   — not yet confirmed by the customer
+    CONFIRMED — the customer confirmed the show was done
+    DISPUTED  — the customer says the show did not run as booked
+    """
+    PENDING = "pending", "Awaiting customer"
+    CONFIRMED = "confirmed", "Confirmed by customer"
+    DISPUTED = "disputed", "Disputed by customer"
+
+
+class ConfirmationChannel(models.TextChoices):
+    """How the customer's confirmation reached the station."""
+    PHONE = "phone", "Phone call"
+    IN_PERSON = "in_person", "In person (signed)"
+    SMS = "sms", "SMS"
+    WHATSAPP = "whatsapp", "WhatsApp"
+    EMAIL = "email", "Email"
+
+
+__all__ = ["ClearanceStatus", "ConfirmationChannel", "CustomerConfirmationStatus"]

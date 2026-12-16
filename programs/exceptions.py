@@ -68,6 +68,16 @@ class AirtimeSlotAlreadyCompleted(ProgramException, BusinessRuleViolation):
     code = "AIRTIME_ALREADY_COMPLETED"
 
 
+class AirtimeSlotNotAired(ProgramException, BusinessRuleViolation):
+    message = "The customer can only confirm a show after it has been logged as aired."
+    code = "AIRTIME_NOT_AIRED"
+
+
+class EnrollmentNotSchedulable(ProgramException, BusinessRuleViolation):
+    message = "This order is not ready for scheduling, or belongs to another client."
+    code = "ENROLLMENT_NOT_SCHEDULABLE"
+
+
 # --- Conflicts (409) --------------------------------------------------------
 
 class ProgramAlreadyInTargetStatus(ProgramException, ConflictError):
@@ -85,8 +95,16 @@ class AirtimeSlotAlreadyCleared(ProgramException, ConflictError):
     code = "AIRTIME_ALREADY_CLEARED"
 
 
+class CustomerConfirmationLocked(ProgramException, ConflictError):
+    message = "The customer has already confirmed this show."
+    code = "CUSTOMER_CONFIRMATION_LOCKED"
+
+
 __all__ = [
     "AirtimeOverlap",
+    "AirtimeSlotNotAired",
+    "CustomerConfirmationLocked",
+    "EnrollmentNotSchedulable",
     "AirtimeSlotAlreadyCleared",
     "AirtimeSlotAlreadyCompleted",
     "AirtimeSlotNotCleared",

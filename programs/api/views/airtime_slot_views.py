@@ -110,6 +110,7 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
             scheduled_end=data["scheduled_end"],
             presenter=data.get("presenter"),
             ad_copy=data.get("ad_copy", ""),
+            enrollment_id=data.get("enrollment"),
             actor=request.user,
         )
         return Response(

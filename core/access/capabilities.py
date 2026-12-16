@@ -120,6 +120,9 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("airtime.clear", "Programs", "Clear a paid, approved slot to air", PROGRAM_AUTHORITIES),
     _c("airtime.log_completion", "Programs", "Log that a slot aired", [PROGRAM_AUTHORITIES, PRESENTER, PRODUCER],
        "Presenters and producers can only log their own slots."),
+    _c("showlog.view", "Programs", "See customer show logs (every show aired for a client)", CLIENT_VIEWERS),
+    _c("showlog.confirm", "Programs", "Record a customer's confirmation or dispute of an aired show",
+       [CLIENT_DESK, PROGRAM_AUTHORITIES]),
 
     # --- Clients (§2.A) ----------------------------------------------------
     _c("client.view", "Clients", "View clients and contacts", CLIENT_VIEWERS),

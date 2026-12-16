@@ -16,7 +16,11 @@ from django.db import models
 
 from clients.models import Client
 from core.models import BaseModel
-from programs.constants import ClearanceStatus
+from programs.constants import (
+    ClearanceStatus,
+    ConfirmationChannel,
+    CustomerConfirmationStatus,
+)
 from programs.managers.airtime_slot_manager import (
     ActiveAirtimeSlotManager,
     AllAirtimeSlotManager,
@@ -32,6 +36,13 @@ class AirtimeSlot(BaseModel):
     client = models.ForeignKey(
         Client, related_name="airtime_slots",
         on_delete=models.PROTECT,
+    )
+    # The client order this airing fulfils, so the show log can say which
+    # product was aired. Optional: slots booked before this existed, or
+    # booked directly, have none.
+    enrollment = models.ForeignKey(
+        "products.Enrollment", related_name="airtime_slots",
+        null=True, blank=True, on_delete=models.SET_NULL,
     )
     scheduled_start = models.DateTimeField(db_index=True)
     scheduled_end = models.DateTimeField(db_index=True)
@@ -73,6 +84,25 @@ class AirtimeSlot(BaseModel):
 
     completed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, related_name="airtime_slots_completed",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+
+    # --- Customer show log: the customer confirms the show was done -------
+    customer_confirmation_status = models.CharField(
+        max_length=10, choices=CustomerConfirmationStatus.choices,
+        default=CustomerConfirmationStatus.PENDING, db_index=True,
+    )
+    customer_confirmed_at = models.DateTimeField(null=True, blank=True)
+    customer_contact_name = models.CharField(
+        max_length=150, blank=True, default="",
+        help_text="The person at the customer who gave the confirmation.",
+    )
+    customer_confirmation_channel = models.CharField(
+        max_length=10, choices=ConfirmationChannel.choices, blank=True, default="",
+    )
+    customer_confirmation_note = models.TextField(blank=True, default="")
+    customer_confirmation_recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="airtime_confirmations_recorded",
         null=True, blank=True, on_delete=models.SET_NULL,
     )
 
