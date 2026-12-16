@@ -1,10 +1,39 @@
 """finance/api/serializers/payment_serializers.py"""
 from rest_framework import serializers
 
+from core.constants.choices import PaymentMethod
 from finance.models import Payment
 
 
-class PaymentListSerializer(serializers.ModelSerializer):
+def sms_summary(entity, entity_id):
+    """The latest client SMS about a record, for the UI."""
+    from sms.services import latest_for
+
+    sms = latest_for(entity, entity_id)
+    if sms is None:
+        return None
+    return {
+        "id": str(sms.pk),
+        "purpose": sms.purpose,
+        "purpose_display": sms.get_purpose_display(),
+        "status": sms.status,
+        "status_display": sms.get_status_display(),
+        "to": sms.to,
+        "provider": sms.provider,
+        "sent_at": sms.sent_at,
+        "created_at": sms.created_at,
+        "error": sms.error,
+    }
+
+
+class _PaymentSmsMixin(serializers.Serializer):
+    sms = serializers.SerializerMethodField()
+
+    def get_sms(self, obj):
+        return sms_summary("finance.Payment", obj.pk)
+
+
+class PaymentListSerializer(_PaymentSmsMixin, serializers.ModelSerializer):
     invoice_reference = serializers.CharField(
         source="invoice.reference_number", read_only=True,
     )
@@ -22,10 +51,11 @@ class PaymentListSerializer(serializers.ModelSerializer):
             "reference_number",
             "received_at",
             "confirmed_at", "receipt_number",
+            "sms",
         ]
 
 
-class PaymentDetailSerializer(serializers.ModelSerializer):
+class PaymentDetailSerializer(_PaymentSmsMixin, serializers.ModelSerializer):
     invoice_reference = serializers.CharField(
         source="invoice.reference_number", read_only=True,
     )
@@ -52,7 +82,7 @@ class PaymentDetailSerializer(serializers.ModelSerializer):
             "recorded_by", "recorded_by_name",
             "confirmed_by", "confirmed_by_name", "confirmed_at",
             "receipt_number", "is_confirmed",
-            "notes",
+            "notes", "sms",
             "created_at", "updated_at",
         ]
         read_only_fields = [
@@ -65,7 +95,7 @@ class PaymentCreateSerializer(serializers.Serializer):
     """Input for record_payment service."""
     invoice = serializers.UUIDField()
     amount = serializers.DecimalField(max_digits=14, decimal_places=2)
-    method = serializers.CharField()
+    method = serializers.ChoiceField(choices=PaymentMethod.choices)
     received_at = serializers.DateTimeField()
     reference_number = serializers.CharField(required=False, allow_blank=True)
     notes = serializers.CharField(required=False, allow_blank=True)

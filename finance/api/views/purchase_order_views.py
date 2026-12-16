@@ -10,7 +10,7 @@ from core.services.audit import record_audit_log
 from finance.api.permissions import (
     CanAuthorizeFinance,
     CanRecordFinance,
-    CanRecordInvoices,
+    CanCreatePurchaseOrder,
     CanViewInvoices,
 )
 from finance.api.serializers.purchase_order_serializers import PurchaseOrderSerializer
@@ -43,7 +43,7 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         if self.action in {"list", "retrieve"}:
             return [CanViewInvoices()]
         if self.action in {"create", "partial_update"}:
-            return [CanRecordInvoices()]
+            return [CanCreatePurchaseOrder()]
         if self.action == "authorize":
             return [CanAuthorizeFinance()]
         return [CanRecordFinance()]
