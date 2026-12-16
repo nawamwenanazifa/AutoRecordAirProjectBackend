@@ -5,8 +5,7 @@ accounts/api/urls.py
 URL routing for the Accounts module.
 """
 from django.urls import include, path
-from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairView, TokenRefreshView
+from rest_framework.routers import SimpleRouter
 
 from accounts.api.views import (
     BranchViewSet,
@@ -16,9 +15,11 @@ from accounts.api.views import (
     RoleViewSet,
     UserViewSet,
 )
+from accounts.api.views.auth_views import LoginView, LogoutView, RefreshView
 from accounts.api.views.permission_views import UserPermissionViewSet
 
-router = DefaultRouter()
+# SimpleRouter: no browsable API root listing every endpoint.
+router = SimpleRouter()
 router.register("users", UserViewSet, basename="user")
 router.register("departments", DepartmentViewSet, basename="department")
 router.register("roles", RoleViewSet, basename="role")
@@ -26,10 +27,10 @@ router.register("companies", CompanyViewSet, basename="company")
 router.register("branches", BranchViewSet, basename="branch")
 
 urlpatterns = [
-    path("auth/login/", TokenObtainPairView.as_view(), name="token-obtain-pair"),
-    path("auth/login/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+    path("auth/login/", LoginView.as_view(), name="token-obtain-pair"),
+    path("auth/login/refresh/", RefreshView.as_view(), name="token-refresh"),
     # POST {"refresh": "..."} — revokes the refresh token on sign-out.
-    path("auth/logout/", TokenBlacklistView.as_view(), name="token-blacklist"),
+    path("auth/logout/", LogoutView.as_view(), name="token-blacklist"),
     path("auth/me/", MeView.as_view(), name="me"),
     
     # Granular Permissions

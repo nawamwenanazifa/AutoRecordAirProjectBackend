@@ -1,9 +1,9 @@
 from django.urls import include, path
-from rest_framework.routers import DefaultRouter
+from rest_framework.routers import SimpleRouter
 
 from products.api.views import EnrollmentViewSet, ProductViewSet
 
-router = DefaultRouter()
+router = SimpleRouter()
 router.register("enrollments", EnrollmentViewSet, basename="enrollment")
 router.register("", ProductViewSet, basename="product")
 

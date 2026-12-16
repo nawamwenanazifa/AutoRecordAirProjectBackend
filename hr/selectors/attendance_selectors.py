@@ -60,3 +60,59 @@ def attendance_summary(*, user_id, start, end):
         "late": qs.late().count(),
         "on_leave": qs.on_leave().count(),
     }
+
+
+def attendance_board(*, day):
+    """Every active staff member's attendance on ``day``.
+
+    Staff with no row yet show as ``not_in`` (not clocked in). Returns
+    {"date", "summary": {...counts}, "rows": [...]} ready for the API.
+    """
+    from django.contrib.auth import get_user_model
+
+    from hr.constants import AttendanceStatus
+
+    User = get_user_model()
+    staff = (
+        User.objects.filter(is_active=True, is_active_staff=True)
+        .exclude(role__name="client")
+        .select_related("role", "department")
+        .order_by("first_name", "last_name", "username")
+    )
+    by_user = {a.user_id: a for a in Attendance.objects.filter(date=day)}
+
+    rows = []
+    summary = {"staff": 0, "in": 0, "out": 0, "late": 0, "on_leave": 0, "absent": 0, "not_in": 0}
+    for u in staff:
+        att = by_user.get(u.pk)
+        if att is None:
+            state = "not_in"
+        elif att.status in (AttendanceStatus.ON_LEAVE, AttendanceStatus.HOLIDAY):
+            state = "on_leave"
+        elif att.check_in and not att.check_out:
+            state = "in"
+        elif att.check_in and att.check_out:
+            state = "out"
+        elif att.status == AttendanceStatus.ABSENT:
+            state = "absent"
+        else:
+            state = "not_in"
+        summary["staff"] += 1
+        summary[state] += 1
+        if att is not None and att.is_late:
+            summary["late"] += 1
+        rows.append({
+            "user": u.pk,
+            "name": u.get_full_name() or u.username,
+            "role": getattr(u.role, "name", "") or "",
+            "role_display": str(u.role) if u.role else "",
+            "department": getattr(u.department, "name", "") or "",
+            "state": state,
+            "attendance_id": att.pk if att else None,
+            "status": att.status if att else None,
+            "check_in": att.check_in.strftime("%H:%M") if att and att.check_in else None,
+            "check_out": att.check_out.strftime("%H:%M") if att and att.check_out else None,
+            "is_late": bool(att and att.is_late),
+            "worked_minutes": att.worked_minutes if att else None,
+        })
+    return {"date": str(day), "summary": summary, "rows": rows}

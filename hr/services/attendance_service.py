@@ -22,7 +22,12 @@ from django.utils import timezone
 
 from core.services.audit import record_audit_log
 from hr.constants import AttendanceStatus
-from hr.exceptions import AttendanceDuplicate, AttendanceNotFound
+from hr.exceptions import (
+    AttendanceDuplicate,
+    AttendanceNotFound,
+    ClockInRefused,
+    ClockOutRefused,
+)
 from hr.models import Attendance
 from hr.models.attendance_model import LATE_THRESHOLD_HOUR, LATE_THRESHOLD_MINUTE
 
@@ -188,8 +193,126 @@ def file_leave_attendance(*, leave, actor):
     return created
 
 
+# --- Self-service clock-in / clock-out ---------------------------------------
+# Times always come from the server clock in the station's time zone, so
+# nobody can file an earlier arrival than the real one.
+
+# A shift may run past midnight (night presenters): clock-out closes the
+# latest open clock-in from today or yesterday.
+_OPEN_SHIFT_LOOKBACK_DAYS = 1
+_NOT_WORKING = {AttendanceStatus.ON_LEAVE, AttendanceStatus.HOLIDAY}
+
+
+def _now_local():
+    now = timezone.localtime()
+    return now.date(), now.time().replace(microsecond=0)
+
+
+def open_shift(user):
+    """The attendance row with a clock-in and no clock-out, or None."""
+    from datetime import timedelta
+
+    today = timezone.localdate()
+    return (
+        Attendance.objects.filter(
+            user=user,
+            date__gte=today - timedelta(days=_OPEN_SHIFT_LOOKBACK_DAYS),
+            check_in__isnull=False,
+            check_out__isnull=True,
+        )
+        .order_by("-date")
+        .first()
+    )
+
+
+@transaction.atomic
+def clock_in(*, user, notes=""):
+    """Clock the user in now. One clock-in per day.
+
+    Raises ClockInRefused when the user is still clocked in, has already
+    clocked in today, or is on approved leave or a holiday today.
+    """
+    today, now = _now_local()
+
+    still_open = open_shift(user)
+    if still_open is not None:
+        raise ClockInRefused(
+            message=f"You are still clocked in since {still_open.check_in:%H:%M} on {still_open.date:%d %b}. Clock out first.",
+        )
+
+    att = Attendance.objects.select_for_update().filter(user=user, date=today).first()
+    if att is not None:
+        if att.status in _NOT_WORKING:
+            raise ClockInRefused(
+                message=f"Today is recorded as {att.get_status_display().lower()} for you. Ask HR to correct it if you are working.",
+            )
+        if att.check_in is not None:
+            raise ClockInRefused(
+                message=f"You already clocked in today at {att.check_in:%H:%M}. Ask HR to correct it if needed.",
+            )
+        # HR marked the day (e.g. absent) before the user arrived.
+        att.check_in = now
+        att.is_late = _is_late(now)
+        att.status = AttendanceStatus.LATE if att.is_late else AttendanceStatus.PRESENT
+        if notes:
+            att.notes = notes
+        att.updated_by = user
+        att.save(update_fields=["check_in", "is_late", "status", "notes", "updated_by", "updated_at"])
+    else:
+        late = _is_late(now)
+        att = Attendance.objects.create(
+            user=user,
+            date=today,
+            status=AttendanceStatus.LATE if late else AttendanceStatus.PRESENT,
+            check_in=now,
+            is_late=late,
+            notes=notes,
+            recorded_by=user,
+            created_by=user,
+            updated_by=user,
+        )
+
+    record_audit_log(
+        actor=user,
+        action="attendance.clock_in",
+        entity="hr.Attendance",
+        entity_id=att.pk,
+        extra={"date": str(att.date), "time": f"{now:%H:%M}", "is_late": att.is_late},
+    )
+    return att
+
+
+@transaction.atomic
+def clock_out(*, user, notes=""):
+    """Clock the user out now, closing their open shift.
+
+    Raises ClockOutRefused when there is no open clock-in.
+    """
+    att = open_shift(user)
+    if att is None:
+        raise ClockOutRefused(message="You are not clocked in.")
+    _, now = _now_local()
+    att.check_out = now
+    if notes:
+        att.notes = f"{att.notes}\n{notes}".strip() if att.notes else notes
+    att.updated_by = user
+    att.save(update_fields=["check_out", "notes", "updated_by", "updated_at"])
+
+    record_audit_log(
+        actor=user,
+        action="attendance.clock_out",
+        entity="hr.Attendance",
+        entity_id=att.pk,
+        extra={"date": str(att.date), "time": f"{now:%H:%M}", "worked_minutes": att.worked_minutes},
+    )
+    return att
+
+
 __all__ = [
+    "clock_in",
+    "clock_out",
     "file_leave_attendance",
+    "open_shift",
     "record_attendance",
     "update_attendance",
 ]

@@ -1,10 +1,10 @@
 """autorecords_air_project/urls.py"""
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from dashboard_approvals import DashboardApprovalsView
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
     path("api/v1/dashboard/approvals/", DashboardApprovalsView.as_view(), name="dashboard-approvals"),
 
     path("api/v1/", include("accounts.api.urls")),
@@ -20,3 +20,13 @@ urlpatterns = [
     path("api/v1/logs/", include("logs.api.urls")),
 
 ]
+
+# Only the API is served. The admin site is mounted only when
+# ADMIN_ENABLED is set (on in development, off in production by default).
+if settings.ADMIN_ENABLED:
+    urlpatterns.append(path(settings.ADMIN_URL, admin.site.urls))
+
+handler400 = "core.views.bad_request"
+handler403 = "core.views.permission_denied"
+handler404 = "core.views.not_found"
+handler500 = "core.views.server_error"

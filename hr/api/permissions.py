@@ -22,6 +22,7 @@ CanViewActivityLogs = Capability(HRPermission.VIEW_ACTIVITY_LOGS.value)
 
 # --- Attendance ------------------------------------------------------------
 CanRecordAttendance = Capability(HRPermission.RECORD_ATTENDANCE.value)
+CanViewAttendance = Capability(HRPermission.VIEW_ATTENDANCE.value)
 
 # --- Leave -----------------------------------------------------------------
 CanApproveLeave = Capability(HRPermission.APPROVE_LEAVE.value)
@@ -39,6 +40,7 @@ __all__ = [
     "CanCreatePerformanceReview",
     "CanManageSalary",
     "CanRecordAttendance",
+    "CanViewAttendance",
     "CanRegisterStaff",
     "CanUpdateStaff",
     "CanViewActivityLogs",
