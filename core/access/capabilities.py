@@ -105,7 +105,7 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("finance.view_invoices", "Finance", "View invoices, receipts and client ledgers",
        [FINANCE_VIEWERS, CLIENT_DESK]),
     # Invoicing belongs to the accountant's desk; the front desk only takes cash.
-    _c("finance.issue_invoice", "Finance", "Issue invoices", [FINANCE_DESK, ADMIN]),
+    _c("finance.issue_invoice", "Finance", "Issue invoices", [FINANCE_DESK, DIRECTOR, ADMIN]),
     _c("finance.record_cash_payment", "Finance", "Receive a cash payment from a client",
        [RECEPTION, FINANCE_DESK, EXECUTIVE],
        "The client gets an SMS as proof of payment as soon as it is recorded."),
