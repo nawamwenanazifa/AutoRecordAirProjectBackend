@@ -9,7 +9,7 @@ HR is a container of independent resources, so there is no empty
 prefix route.
 """
 from django.urls import include, path
-from rest_framework.routers import DefaultRouter
+from rest_framework.routers import SimpleRouter
 
 from hr.api.views import (
     AttendanceViewSet,
@@ -18,7 +18,7 @@ from hr.api.views import (
     SalaryStructureViewSet,
 )
 
-router = DefaultRouter()
+router = SimpleRouter()
 router.register("attendance", AttendanceViewSet, basename="hr-attendance")
 router.register("leaves", LeaveViewSet, basename="hr-leave")
 router.register(

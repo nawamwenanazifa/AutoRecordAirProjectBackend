@@ -29,11 +29,11 @@ can find a service function, the URL path is predictable from its
 name.
 """
 from django.urls import include, path
-from rest_framework.routers import DefaultRouter
+from rest_framework.routers import SimpleRouter
 
 from requisitions.api.views import RequisitionViewSet
 
-router = DefaultRouter()
+router = SimpleRouter()
 router.register("", RequisitionViewSet, basename="requisition")
 
 urlpatterns = [path("", include(router.urls))]

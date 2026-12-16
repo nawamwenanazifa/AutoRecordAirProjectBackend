@@ -9,7 +9,7 @@ Three report groups:
     /api/v1/reports/requisitions/...    — workflow metrics
 """
 from django.urls import include, path
-from rest_framework.routers import DefaultRouter
+from rest_framework.routers import SimpleRouter
 
 from reports.api.views import (
     FinancialReportsViewSet,
@@ -18,7 +18,7 @@ from reports.api.views import (
 )
 from reports.api.views.operational_views import DashboardStatsView, DashboardAnalyticsView
 
-router = DefaultRouter()
+router = SimpleRouter()
 router.register("operational", OperationalReportsViewSet, basename="report-operational")
 router.register("financial", FinancialReportsViewSet, basename="report-financial")
 router.register("requisitions", RequisitionReportsViewSet, basename="report-requisition")

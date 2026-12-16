@@ -5,7 +5,7 @@ finance/api/urls.py
 Router registration for the Payment & Finance module.
 """
 from django.urls import include, path
-from rest_framework.routers import DefaultRouter
+from rest_framework.routers import SimpleRouter
 from finance.api.views.petty_cash_views import PettyCashFundViewSet
 
 from finance.api.views import (
@@ -24,7 +24,7 @@ from finance.api.views.report_views import (
     IncomeBreakdownView,
 )
 
-router = DefaultRouter()
+router = SimpleRouter()
 router.register("invoices", InvoiceViewSet, basename="finance-invoice")
 router.register("payments", PaymentViewSet, basename="finance-payment")
 router.register("expenses", ExpenseViewSet, basename="finance-expense")

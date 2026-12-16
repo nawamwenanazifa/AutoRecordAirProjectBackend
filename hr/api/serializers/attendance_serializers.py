@@ -7,6 +7,7 @@ Three serializers for Attendance:
 - Detail    — full payload, includes recorded_by name
 - Create    — input for POST /hr/attendance/
 """
+from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from hr.models import Attendance
@@ -52,7 +53,7 @@ class AttendanceCreateSerializer(serializers.Serializer):
     The service does the real validation (duplicate-day check, is_late
     computation). This serializer only validates shape.
     """
-    user = serializers.UUIDField()
+    user = serializers.PrimaryKeyRelatedField(queryset=get_user_model().objects.all())
     date = serializers.DateField()
     status = serializers.CharField(required=False)
     check_in = serializers.TimeField(required=False, allow_null=True)

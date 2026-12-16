@@ -5,7 +5,10 @@ hr/services/__init__.py
 Public API of the HR services package. Views import from here.
 """
 from hr.services.attendance_service import (  # noqa: F401
+    clock_in,
+    clock_out,
     file_leave_attendance,
+    open_shift,
     record_attendance,
     update_attendance,
 )
@@ -24,7 +27,10 @@ from hr.services.salary_service import (  # noqa: F401
 
 __all__ = [
     # Attendance
+    "clock_in",
+    "clock_out",
     "file_leave_attendance",
+    "open_shift",
     "record_attendance",
     "update_attendance",
     # Leave

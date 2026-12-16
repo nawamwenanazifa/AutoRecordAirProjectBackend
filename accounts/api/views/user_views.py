@@ -3,10 +3,10 @@ from rest_framework import generics, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from accounts.api.permissions import CanManageStaff, CanViewPresenterDirectory
+from accounts.api.permissions import CanActivateUsers, CanManageStaff, CanViewPresenterDirectory
 from accounts.api.serializers import MeSerializer, PresenterOptionSerializer, UserSerializer
 from accounts.selectors.user_selectors import list_staff
-from core.services.audit import record_audit_log
+from accounts.services import set_user_active
 from rest_framework import viewsets
 
 User = get_user_model()
@@ -46,34 +46,19 @@ class UserViewSet(viewsets.ModelViewSet):
 
     def _set_active(self, request, active):
         user = self.get_object()
-        if user.pk == request.user.pk:
-            return Response(
-                {"detail": "You cannot change your own active status.", "code": "SELF_STATUS_CHANGE"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if user.is_superuser and not request.user.is_superuser:
-            return Response(
-                {"detail": "Only a superuser can change a superuser's status."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        user.is_active = active
-        user.is_active_staff = active
-        user.save(update_fields=["is_active", "is_active_staff"])
-        record_audit_log(
-            actor=request.user,
-            action="user.reactivated" if active else "user.deactivated",
-            entity="accounts.User",
-            entity_id=user.pk,
-            extra={"username": user.username},
-        )
+        reason = str(request.data.get("reason", "") or "")[:500]
+        set_user_active(user=user, active=active, actor=request.user, reason=reason)
+        user.refresh_from_db()
         return Response(UserSerializer(user, context=self.get_serializer_context()).data)
 
-    @action(detail=True, methods=["post"])
+    @action(detail=True, methods=["post"], permission_classes=[CanActivateUsers])
     def deactivate(self, request, pk=None):
-        """POST /users/{id}/deactivate/ — block sign-in; history is kept."""
+        """POST /users/{id}/deactivate/ {"reason": "..."} — block sign-in
+        and end every open session; history is kept."""
         return self._set_active(request, False)
 
-    @action(detail=True, methods=["post"])
+    @action(detail=True, methods=["post"], permission_classes=[CanActivateUsers])
     def reactivate(self, request, pk=None):
         """POST /users/{id}/reactivate/ — allow sign-in again."""
         return self._set_active(request, True)
+

@@ -90,6 +90,18 @@ class AttendanceDuplicate(HRException, BusinessRuleViolation):
     code = "HR_ATTENDANCE_DUPLICATE"
 
 
+class ClockInRefused(HRException, BusinessRuleViolation):
+    """Clock-in is not possible right now (already in, on leave, done)."""
+    message = "You cannot clock in right now."
+    code = "HR_CLOCK_IN_REFUSED"
+
+
+class ClockOutRefused(HRException, BusinessRuleViolation):
+    """There is no open clock-in to close."""
+    message = "You are not clocked in."
+    code = "HR_CLOCK_OUT_REFUSED"
+
+
 class SalaryAlreadyExists(HRException, BusinessRuleViolation):
     """One active salary structure per user at a time."""
     message = "This staff member already has an active salary structure."
@@ -114,6 +126,8 @@ class AttendanceAlreadyInStatus(HRException, ConflictError):
 __all__ = [
     "AttendanceAlreadyInStatus",
     "AttendanceDuplicate",
+    "ClockInRefused",
+    "ClockOutRefused",
     "AttendanceNotFound",
     "CannotReviewSelf",
     "LeaveAlreadyDecided",

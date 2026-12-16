@@ -24,3 +24,11 @@ def django_db_setup(django_db_setup, django_db_blocker):
     """Run migrations (via parent), then seed roles once for the session."""
     with django_db_blocker.unblock():
         call_command("seed_roles")
+
+@pytest.fixture(autouse=True)
+def _reset_throttles():
+    """Rate-limit counters live in the cache; start every test clean."""
+    from django.core.cache import cache
+
+    cache.clear()
+    yield
