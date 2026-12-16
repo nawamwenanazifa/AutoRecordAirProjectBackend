@@ -16,6 +16,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from core.access import user_has_capability
 from requisitions.api.filters import RequisitionFilter
 from requisitions.api.permissions import (
     CanApproveRequisition,
@@ -65,15 +66,10 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         qs = list_requisitions(filters=self.request.query_params)
 
-        # Requestor sees only their own unless they hold an approval-tier
-        # role. HR Officer / Finance / SM / Director / Admin see all.
+        # A requester sees only their own unless they have
+        # requisition.view_all (Finance, SM, Director, Admin, HR by default).
         user = self.request.user
-        slugs = getattr(user, "active_role_slugs", frozenset())
-        approval_roles = {
-            "finance_manager", "finance", "accountant",
-            "station_manager", "director", "admin", "hr_officer",
-        }
-        if not (slugs & approval_roles):
+        if not user_has_capability(user, "requisition.view_all"):
             qs = qs.by_requester(user.pk)
         return qs
 

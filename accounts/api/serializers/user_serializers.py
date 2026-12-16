@@ -9,12 +9,12 @@ MeSerializer   — the shape returned by /auth/me/. Same as UserSerializer
                  plus two derived fields:
 
                      role_slugs   — list of role slugs the user holds
-                     permissions  — every granular permission code the
-                                    user's role compiles to
+                     permissions  — every capability code the user has,
+                                    after Settings overrides
 
                  Those two exist so the frontend can gate UI elements
                  without duplicating the backend's role → permission
-                 mapping (which lives in accounts.utils).
+                 mapping (which lives in core/access).
 """
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
@@ -85,6 +85,8 @@ class MeSerializer(UserSerializer):
     """
 
     role_slugs = serializers.SerializerMethodField()
+    # Capability codes this user has (core/access), after Settings overrides.
+    # The frontend shows and hides actions from this list.
     permissions = serializers.SerializerMethodField()
 
     class Meta(UserSerializer.Meta):

@@ -42,3 +42,31 @@ class UserPermission(BaseModel):
         action = "GRANT" if self.granted else "REVOKE"
         return f"{action} '{self.permission_code}' → {self.user}"
     
+
+class RolePermission(models.Model):
+    """A saved change to a role's default access (Settings → Role access).
+
+    Defaults live in core/access/capabilities.py. A row here grants
+    (granted=True) or removes (granted=False) one capability for every
+    user with that role. Deleting the row returns the role to its default.
+    """
+
+    role = models.ForeignKey("accounts.Role", related_name="capability_overrides", on_delete=models.CASCADE)
+    code = models.CharField(max_length=100, db_index=True)
+    granted = models.BooleanField()
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="role_permission_changes",
+        on_delete=models.SET_NULL, null=True, blank=True,
+    )
+    changed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["role", "code"], name="uniq_role_permission"),
+        ]
+        ordering = ["role__name", "code"]
+        verbose_name = "Role Permission"
+        verbose_name_plural = "Role Permissions"
+
+    def __str__(self):
+        return f"{'GRANT' if self.granted else 'REVOKE'} '{self.code}' → {self.role}"

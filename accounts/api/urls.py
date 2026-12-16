@@ -37,6 +37,8 @@ urlpatterns = [
     path("permissions/toggle/", UserPermissionViewSet.as_view({"post": "toggle"})),
     path("permissions/user/<int:user_id>/", UserPermissionViewSet.as_view({"get": "user_permissions"})),
     path("permissions/catalog/", UserPermissionViewSet.as_view({"get": "catalog"})),
+    path("permissions/roles/", UserPermissionViewSet.as_view({"get": "roles"})),
+    path("permissions/roles/toggle/", UserPermissionViewSet.as_view({"post": "role_toggle"})),
     
     path("", include(router.urls)),
 ]

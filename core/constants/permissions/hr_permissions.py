@@ -3,7 +3,7 @@ Granular permission codes for the Human Resource module (§2.D).
 
 Naming convention: ``hr.<action>``. The action verb is snake_case and
 describes the operation, not the role. Roles map to codes via
-accounts.utils.compile_permissions_for_role.
+core/access/capabilities.py.
 """
 from django.db import models
 

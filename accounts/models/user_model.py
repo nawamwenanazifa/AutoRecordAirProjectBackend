@@ -5,7 +5,6 @@ from django.db import models
 from accounts.managers.user_manager import UserManager
 from accounts.models.department_model import Department
 from accounts.models.role_model import Role
-from accounts.utils import compile_permissions_for_role
 from core.validators.fields import phone_number_validator
 
 
@@ -48,19 +47,8 @@ class User(AbstractUser):
 
     @property
     def compiled_permissions(self):
-        """Role permissions, then this user's overrides (UserPermission):
-        a granted override adds the code, a revoked one removes it."""
-        cached = getattr(self, "_compiled_permissions_cache", None)
-        if cached is not None:
-            return cached
-        codes = set(compile_permissions_for_role(self.role))
-        if self.pk:
-            for code, granted in self.custom_permissions.filter(
-                is_deleted=False,
-            ).values_list("permission_code", "granted"):
-                if granted:
-                    codes.add(code)
-                else:
-                    codes.discard(code)
-        self._compiled_permissions_cache = frozenset(codes)
-        return self._compiled_permissions_cache
+        """Capability codes this user has (core/access): role defaults,
+        then role overrides and this user's overrides from Settings."""
+        from core.access import effective_capabilities
+
+        return effective_capabilities(self)

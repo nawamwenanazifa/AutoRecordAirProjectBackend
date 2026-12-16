@@ -11,27 +11,27 @@ needs a combination, compose with AllOf / AnyOf from the same module.
 Views should use these instead of hand-rolling has_permission() logic.
 """
 from core.constants.permissions.hr_permissions import HRPermission
-from core.permissions.base import Permission
+from core.permissions.base import Capability
 
 
 # --- Staff records ---------------------------------------------------------
-CanViewStaff = Permission(HRPermission.VIEW_STAFF)
-CanRegisterStaff = Permission(HRPermission.REGISTER_STAFF)
-CanUpdateStaff = Permission(HRPermission.UPDATE_STAFF)
-CanViewActivityLogs = Permission(HRPermission.VIEW_ACTIVITY_LOGS)
+CanViewStaff = Capability(HRPermission.VIEW_STAFF.value)
+CanRegisterStaff = Capability(HRPermission.REGISTER_STAFF.value)
+CanUpdateStaff = Capability(HRPermission.UPDATE_STAFF.value)
+CanViewActivityLogs = Capability(HRPermission.VIEW_ACTIVITY_LOGS.value)
 
 # --- Attendance ------------------------------------------------------------
-CanRecordAttendance = Permission(HRPermission.RECORD_ATTENDANCE)
+CanRecordAttendance = Capability(HRPermission.RECORD_ATTENDANCE.value)
 
 # --- Leave -----------------------------------------------------------------
-CanApproveLeave = Permission(HRPermission.APPROVE_LEAVE)
+CanApproveLeave = Capability(HRPermission.APPROVE_LEAVE.value)
 
 # --- Performance -----------------------------------------------------------
-CanCreatePerformanceReview = Permission(HRPermission.CREATE_PERFORMANCE_REVIEW)
+CanCreatePerformanceReview = Capability(HRPermission.CREATE_PERFORMANCE_REVIEW.value)
 
 # --- Salary ----------------------------------------------------------------
-CanManageSalary = Permission(HRPermission.MANAGE_SALARY)
-CanViewSalary = Permission(HRPermission.VIEW_SALARY)
+CanManageSalary = Capability(HRPermission.MANAGE_SALARY.value)
+CanViewSalary = Capability(HRPermission.VIEW_SALARY.value)
 
 
 __all__ = [

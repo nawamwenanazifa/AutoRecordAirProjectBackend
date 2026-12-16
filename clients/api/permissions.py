@@ -1,9 +1,10 @@
-"""clients/api/permissions.py - module-specific permission wiring on
-top of core's generic classes."""
-from core.constants.permissions.clients_permissions import ClientPermission
-from core.permissions import Permission
+"""clients/api/permissions.py — capabilities for the Clients module
+(core/access/capabilities.py)."""
+from core.permissions import Capability
 
-CanViewClients = Permission(ClientPermission.VIEW_CLIENT)
-CanCreateClients = Permission(ClientPermission.CREATE_CLIENT)
-CanUpdateClients = Permission(ClientPermission.UPDATE_CLIENT)
-CanChangeClientStatus = Permission(ClientPermission.CHANGE_CLIENT_STATUS)
+CanViewClients = Capability("client.view")
+CanWriteClients = Capability("client.manage")
+CanChangeClientStatus = Capability("client.change_status")
+CanDeleteClients = Capability("client.delete")
+
+__all__ = ["CanChangeClientStatus", "CanDeleteClients", "CanViewClients", "CanWriteClients"]

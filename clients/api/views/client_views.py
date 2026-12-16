@@ -12,18 +12,12 @@ from clients.api.serializers import (
 from clients.constants import ClientStatus
 from clients.selectors.client_selectors import get_status_history, list_clients
 from clients.services.client_service import transition_client_status
-from core.constants.roles.role_groups import (
-    CLIENT_DESK,
-    CLIENT_STATUS_AUTHORITIES,
-    CLIENT_VIEWERS,
-    EXECUTIVE,
+from clients.api.permissions import (
+    CanChangeClientStatus,
+    CanDeleteClients,
+    CanViewClients,
+    CanWriteClients,
 )
-from core.permissions import RoleRequired
-
-CanViewClients = RoleRequired(CLIENT_VIEWERS)
-CanWriteClients = RoleRequired(CLIENT_DESK)
-CanChangeClientStatus = RoleRequired(CLIENT_STATUS_AUTHORITIES)
-CanDeleteClients = RoleRequired(EXECUTIVE)
 
 
 class ClientViewSet(viewsets.ModelViewSet):

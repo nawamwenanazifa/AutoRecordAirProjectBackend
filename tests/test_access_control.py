@@ -105,12 +105,12 @@ def test_permission_override_is_applied_and_audited():
     client.force_authenticate(admin)
     response = client.post(
         "/api/v1/permissions/toggle/",
-        {"user_id": target.pk, "permission_code": "programs.create_program", "granted": True},
+        {"user_id": target.pk, "permission_code": "program.create", "granted": True},
         format="json",
     )
     assert response.status_code == 200, response.data
     target.refresh_from_db()
-    assert "programs.create_program" in target.compiled_permissions
+    assert "program.create" in target.compiled_permissions
     assert AuditLog.objects.filter(action="user_permission.granted", entity_id=str(target.pk)).exists()
 
 
@@ -121,7 +121,7 @@ def test_admin_cannot_change_own_permissions():
     client.force_authenticate(admin)
     response = client.post(
         "/api/v1/permissions/toggle/",
-        {"user_id": admin.pk, "permission_code": "programs.create_program", "granted": True},
+        {"user_id": admin.pk, "permission_code": "program.create", "granted": True},
         format="json",
     )
     assert response.status_code == 403
