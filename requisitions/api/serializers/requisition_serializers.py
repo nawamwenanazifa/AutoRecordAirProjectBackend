@@ -41,7 +41,7 @@ class RequisitionListSerializer(serializers.ModelSerializer):
             "requester", "requester_name",
             "department", "department_name",
             "category", "category_display",
-            "amount_requested", "currency",
+            "amount_requested", "currency", "payee",
             "status", "status_display",
             "created_at", "submitted_at",
         ]
@@ -87,7 +87,7 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             "category", "category_display",
             "description", "justification",
             "amount_requested", "currency",
-            "budget_line",
+            "payee", "budget_line",
             "status", "status_display",
             "submitted_at",
             "finance_reviewer", "finance_reviewer_name", "finance_reviewed_at",
@@ -111,6 +111,7 @@ class RequisitionCreateSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=14, decimal_places=2)
     currency = serializers.CharField(required=False, default="UGX")
     department = serializers.UUIDField(required=False, allow_null=True)
+    payee = serializers.CharField(required=False, allow_blank=True, max_length=200)
     budget_line = serializers.CharField(required=False, allow_blank=True)
 
 
@@ -123,6 +124,7 @@ class RequisitionUpdateDraftSerializer(serializers.Serializer):
         max_digits=14, decimal_places=2, required=False,
     )
     department = serializers.UUIDField(required=False, allow_null=True)
+    payee = serializers.CharField(required=False, allow_blank=True, max_length=200)
     budget_line = serializers.CharField(required=False, allow_blank=True)
 
 

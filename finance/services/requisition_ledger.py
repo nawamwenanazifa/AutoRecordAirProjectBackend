@@ -94,7 +94,11 @@ def record_requisition_expense(*, requisition, actor):
         reference_number=generate_reference_number("EXP", Expense),
         category=requisition.category,
         description=f"{requisition.requisition_number}: {requisition.description}"[:2000],
-        paid_to=(requisition.requester.get_full_name() or requisition.requester.username)[:200],
+        paid_to=(
+            requisition.payee
+            or requisition.requester.get_full_name()
+            or requisition.requester.username
+        )[:200],
         amount=requisition.amount_requested,
         currency=requisition.currency,
         incurred_on=timezone.localdate(),

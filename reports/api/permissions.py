@@ -10,5 +10,12 @@ from core.permissions import Capability
 
 CanViewFinancialReports = Capability("reports.financial")
 CanViewOperationalReports = Capability("reports.operational")
+CanViewReceivables = Capability("reports.receivables")
+CanViewPayables = Capability("reports.payables")
 
-__all__ = ["CanViewFinancialReports", "CanViewOperationalReports"]
+__all__ = [
+    "CanViewFinancialReports",
+    "CanViewOperationalReports",
+    "CanViewPayables",
+    "CanViewReceivables",
+]
