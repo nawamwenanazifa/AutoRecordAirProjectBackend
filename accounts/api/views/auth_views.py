@@ -28,7 +28,7 @@ class LoginSerializer(TokenObtainPairSerializer):
             user = User.objects.filter(**{self.username_field: username}).first()
             if user is not None and not user.is_active and user.check_password(attrs.get("password", "")):
                 raise AuthenticationError(message=DEACTIVATED_MESSAGE, code="ACCOUNT_DEACTIVATED")
-            raise
+            raise AuthenticationError(message="Incorrect username or password.", code="INVALID_CREDENTIALS")
 
 
 class _AuthThrottled:
