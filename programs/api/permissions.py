@@ -24,10 +24,14 @@ CanApproveProgram = Capability("program.approve")
 CanScheduleAirtime = Capability("airtime.schedule")
 CanClearAirtime = Capability("airtime.clear")
 CanLogCompletion = Capability("airtime.log_completion")
+CanViewShowLogs = Capability("showlog.view")
+CanConfirmShow = Capability("showlog.confirm")
 
 __all__ = [
     "CanApproveProgram",
     "CanClearAirtime",
+    "CanConfirmShow",
+    "CanViewShowLogs",
     "CanCreateProgram",
     "CanDeleteProgram",
     "CanLogCompletion",

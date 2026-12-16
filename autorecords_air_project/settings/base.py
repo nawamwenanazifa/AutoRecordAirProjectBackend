@@ -194,6 +194,23 @@ REST_FRAMEWORK = {
         "rest_framework.filters.SearchFilter",
         "rest_framework.filters.OrderingFilter",
     ),
+    # JSON only: no browsable HTML API that lists and demonstrates
+    # endpoints to whoever opens them in a browser.
+    "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
+    "DEFAULT_PARSER_CLASSES": (
+        "rest_framework.parsers.JSONParser",
+        "rest_framework.parsers.MultiPartParser",
+        "rest_framework.parsers.FormParser",
+    ),
+    "DEFAULT_THROTTLE_RATES": {
+        # Per client address. Staff behind one office connection share an
+        # address, so keep "auth" (sign-in) above the busiest morning rush.
+        "auth": env("AUTH_THROTTLE_RATE", default="20/min"),
+        "token": env("TOKEN_THROTTLE_RATE", default="240/min"),
+    },
+    # Behind a reverse proxy set NUM_PROXIES (usually 1) so the limit
+    # counts the real client address, not the proxy's.
+    "NUM_PROXIES": env.int("NUM_PROXIES", default=None),
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "core.api.exceptions.custom_exception_handler",
 }
@@ -206,6 +223,14 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+# The Django admin site is an extra way into the data. It is off unless
+# ADMIN_ENABLED is set, and can live at an unguessable path (ADMIN_URL).
+ADMIN_ENABLED = env.bool("ADMIN_ENABLED", default=False)
+ADMIN_URL = env("ADMIN_URL", default="admin/")
+
+# The API schema and docs are never served over HTTP (no schema or docs
+# URLs are mounted); generate the schema offline with
+# `python manage.py spectacular` when it is needed.
 SPECTACULAR_SETTINGS = {
     "TITLE": "AutoRecords Air API",
     "DESCRIPTION": "HR & finance management system for radio station operations.",
@@ -217,7 +242,10 @@ SPECTACULAR_SETTINGS = {
 # CORS (Cross-Origin Resource Sharing)
 # ============================================================
 
+CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
+# Only the API is meant for the browser app.
+CORS_URLS_REGEX = r"^/api/.*$"
 CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")
 
 CORS_ALLOWED_ORIGINS = [

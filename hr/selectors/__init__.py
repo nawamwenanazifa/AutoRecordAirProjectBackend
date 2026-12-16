@@ -6,6 +6,7 @@ Public API of the HR selectors package. Import from here, not from
 individual files.
 """
 from hr.selectors.attendance_selectors import (  # noqa: F401
+    attendance_board,
     attendance_summary,
     get_attendance,
     list_attendance,
@@ -30,6 +31,7 @@ from hr.selectors.salary_structure_selectors import (  # noqa: F401
 
 __all__ = [
     # Attendance
+    "attendance_board",
     "attendance_summary",
     "get_attendance",
     "list_attendance",

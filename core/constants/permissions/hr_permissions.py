@@ -17,6 +17,7 @@ class HRPermission(models.TextChoices):
 
     # --- Attendance (§2.D optional feature) ----------------------------------
     RECORD_ATTENDANCE = "hr.record_attendance", "Record attendance"
+    VIEW_ATTENDANCE = "hr.view_attendance", "View everyone's attendance"
 
     # --- Leave management (§2.D optional feature) ----------------------------
     APPROVE_LEAVE = "hr.approve_leave", "Approve or reject leave"

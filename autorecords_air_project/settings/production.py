@@ -4,6 +4,8 @@ secrets, unlike development.py."""
 from .base import *  # noqa: F401,F403
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 from .base import BASE_DIR, MIDDLEWARE, env
 
 DEBUG = False
@@ -27,6 +29,14 @@ SECURE_HSTS_PRELOAD = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 X_FRAME_OPTIONS = "DENY"
+SESSION_COOKIE_HTTPONLY = True
+SECURE_REFERRER_POLICY = "same-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORIGINS)
+
+# Refuse to start with a wide-open CORS list.
+if not CORS_ALLOWED_ORIGINS or any(o.strip() in {"*", ""} for o in CORS_ALLOWED_ORIGINS):
+    raise ImproperlyConfigured("Set CORS_ALLOWED_ORIGINS to the frontend's exact origin(s).")
 
 # --- Static files via whitenoise -------------------------------------------
 MIDDLEWARE = MIDDLEWARE[:1] + ["whitenoise.middleware.WhiteNoiseMiddleware"] + MIDDLEWARE[1:]

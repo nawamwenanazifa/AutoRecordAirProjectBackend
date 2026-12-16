@@ -129,6 +129,9 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("airtime.clear", "Programs", "Clear a paid, approved slot to air", PROGRAM_AUTHORITIES),
     _c("airtime.log_completion", "Programs", "Log that a slot aired", [PROGRAM_AUTHORITIES, PRESENTER, PRODUCER],
        "Presenters and producers can only log their own slots."),
+    _c("showlog.view", "Programs", "See customer show logs (every show aired for a client)", CLIENT_VIEWERS),
+    _c("showlog.confirm", "Programs", "Record a customer's confirmation or dispute of an aired show",
+       [CLIENT_DESK, PROGRAM_AUTHORITIES]),
 
     # --- Clients (§2.A) ----------------------------------------------------
     _c("client.view", "Clients", "View clients and contacts", CLIENT_VIEWERS),
@@ -148,6 +151,8 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
 
     # --- Reports and logs (§2.C, §5) ----------------------------------------
     _c("reports.financial", "Reports & logs", "Financial reports", FINANCE_VIEWERS),
+    _c("reports.receivables", "Reports & logs", "Receivables report: what clients owe, aged", FINANCE_VIEWERS),
+    _c("reports.payables", "Reports & logs", "Payables report: what the station owes, aged", FINANCE_VIEWERS),
     _c("reports.operational", "Reports & logs", "Operational reports", OPERATIONAL_REPORT_VIEWERS),
     _c("logs.audit", "Reports & logs", "Audit trail", AUDIT_VIEWERS),
     _c("logs.staff_activity", "Reports & logs", "Staff activity log", AUDIT_VIEWERS),
@@ -158,15 +163,20 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("hr.register_staff", "HR", "Register staff", HR_DESK),
     _c("hr.update_staff", "HR", "Update staff records", HR_DESK),
     _c("hr.view_activity_logs", "HR", "View staff activity", [HR_DESK, FINANCE_MANAGER]),
-    _c("hr.record_attendance", "HR", "Record attendance", HR_DESK),
+    _c("hr.record_attendance", "HR", "Record or correct attendance for any staff member", HR_DESK),
+    _c("hr.view_attendance", "HR", "See everyone's attendance and the daily clock-in board", HR_DESK,
+       "Everyone can clock in and out and see their own attendance."),
     _c("hr.approve_leave", "HR", "Approve or reject leave", HR_DESK),
     _c("hr.create_performance_review", "HR", "Create performance reviews", HR_DESK),
     _c("hr.manage_salary", "HR", "Create or change salary structures", [HR_OFFICER, DIRECTOR, ADMIN]),
     _c("hr.view_salary", "HR", "View salary data", [HR_OFFICER, DIRECTOR, ADMIN, FINANCE_MANAGER]),
 
     # --- Staff accounts and system settings -----------------------------------
-    _c("staff.manage", "System", "Add, edit, deactivate and reactivate staff accounts",
+    _c("staff.manage", "System", "Add and edit staff accounts",
        [STATION_MANAGER, DIRECTOR, ADMIN]),
+    _c("staff.activate", "System", "Activate or deactivate user accounts", [DIRECTOR, ADMIN],
+       "A deactivated user cannot sign in and is signed out everywhere. "
+       "Cannot be taken away from the Director or Admin role."),
     _c("staff.view_presenters", "System", "See the presenter list",
        [DIRECTOR, STATION_MANAGER, PRESENTER, PROGRAMS_DIRECTOR]),
     _c("system.manage_departments", "System", "Edit departments, branches and companies", SYSTEM_ADMINS),
@@ -180,6 +190,7 @@ _BY_CODE = {c.code: c for c in CAPABILITIES}
 # Role-level revokes the API refuses, so Settings can never lock everyone out.
 LOCKED_ROLE_GRANTS = {
     "system.manage_permissions": frozenset({DIRECTOR, ADMIN}),
+    "staff.activate": frozenset({DIRECTOR, ADMIN}),
 }
 
 assert len(_BY_CODE) == len(CAPABILITIES), "duplicate capability code"

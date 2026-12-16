@@ -26,6 +26,15 @@ def django_db_setup(django_db_setup, django_db_blocker):
         call_command("seed_roles")
 
 @pytest.fixture(autouse=True)
+def _reset_throttles():
+    """Rate-limit counters live in the cache; start every test clean."""
+    from django.core.cache import cache
+
+    cache.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _sms_in_memory(settings):
     """Client SMS go to an in-memory outbox in tests, sent inline."""
     from sms.backends import locmem

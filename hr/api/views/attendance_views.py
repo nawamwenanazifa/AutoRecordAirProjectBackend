@@ -6,10 +6,20 @@ Attendance endpoints. No delete — attendance rows are operational
 records; a mistake is corrected via update_attendance, not removal.
 
 Row visibility:
-    - Full-HR roles (hr_officer, station_manager, director, admin):
-      see all attendance records.
+    - Holders of hr.view_attendance (HR, Station Manager, Director,
+      Admin by default): see all attendance records and the board.
     - Everyone else: sees only their own.
+
+Self-service (every signed-in staff member):
+    GET  /hr/attendance/today/      my clock-in state for today
+    POST /hr/attendance/clock-in/   clock in now (server time)
+    POST /hr/attendance/clock-out/  clock out now (server time)
+Management:
+    GET  /hr/attendance/board/?date=YYYY-MM-DD   everyone's day at a glance
 """
+from datetime import date as date_cls
+
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -18,7 +28,8 @@ from rest_framework.response import Response
 from accounts.models import User
 from core.constants.roles import ADMIN, DIRECTOR, HR_OFFICER, STATION_MANAGER
 from hr.api.filters import AttendanceFilter
-from hr.api.permissions import CanRecordAttendance
+from core.access import user_has_capability
+from hr.api.permissions import CanRecordAttendance, CanViewAttendance
 from hr.api.serializers import (
     AttendanceCreateSerializer,
     AttendanceDetailSerializer,
@@ -26,8 +37,8 @@ from hr.api.serializers import (
     AttendanceUpdateSerializer,
 )
 from hr.models import Attendance
-from hr.selectors import get_attendance, list_attendance
-from hr.services import record_attendance, update_attendance
+from hr.selectors import attendance_board, get_attendance, list_attendance
+from hr.services import clock_in, clock_out, open_shift, record_attendance, update_attendance
 
 
 # --- Row-visibility helper ---------------------------------------------------
@@ -51,7 +62,7 @@ class AttendanceViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = list_attendance(filters=self.request.query_params)
-        if not _has_full_hr_visibility(self.request.user):
+        if not user_has_capability(self.request.user, "hr.view_attendance"):
             qs = qs.for_user(self.request.user.pk)
         return qs
 
@@ -67,7 +78,63 @@ class AttendanceViewSet(viewsets.ReadOnlyModelViewSet):
     def get_permissions(self):
         if self.action in {"record", "edit"}:
             return [CanRecordAttendance()]
+        if self.action == "board":
+            return [CanViewAttendance()]
         return [IsAuthenticated()]
+
+    # --- Self-service clock-in -------------------------------------------
+
+    def _today_payload(self, request, closed=None):
+        today = timezone.localdate()
+        shift = open_shift(request.user)
+        record = shift or closed or Attendance.objects.filter(user=request.user, date=today).first()
+        if shift is not None:
+            state = "in"
+        elif record is None or record.date != today:
+            state = "not_in"
+        elif record.status in ("on_leave", "holiday"):
+            state = "on_leave"
+        elif record.check_in and record.check_out:
+            state = "out"
+        else:
+            state = "not_in"
+        return {
+            "date": str(today),
+            "server_time": timezone.localtime().strftime("%H:%M"),
+            "state": state,
+            "record": AttendanceDetailSerializer(record).data if record else None,
+        }
+
+    @action(detail=False, methods=["get"])
+    def today(self, request):
+        """GET /hr/attendance/today/ — am I clocked in?"""
+        return Response(self._today_payload(request))
+
+    @action(detail=False, methods=["post"], url_path="clock-in")
+    def clock_in(self, request):
+        """POST /hr/attendance/clock-in/ {"notes": "..."} — clock in now."""
+        clock_in(user=request.user, notes=str(request.data.get("notes", "") or "")[:500])
+        return Response(self._today_payload(request), status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"], url_path="clock-out")
+    def clock_out(self, request):
+        """POST /hr/attendance/clock-out/ {"notes": "..."} — clock out now."""
+        att = clock_out(user=request.user, notes=str(request.data.get("notes", "") or "")[:500])
+        return Response(self._today_payload(request, closed=att))
+
+    @action(detail=False, methods=["get"])
+    def board(self, request):
+        """GET /hr/attendance/board/?date=YYYY-MM-DD — every active staff
+        member's attendance for the day (default today)."""
+        raw = request.query_params.get("date")
+        try:
+            day = date_cls.fromisoformat(raw) if raw else timezone.localdate()
+        except ValueError:
+            return Response(
+                {"error": {"code": "VALIDATION_ERROR", "message": "date must be YYYY-MM-DD."}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(attendance_board(day=day))
 
     @action(detail=False, methods=["post"])
     def record(self, request):
@@ -80,7 +147,7 @@ class AttendanceViewSet(viewsets.ReadOnlyModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        target_user = User.objects.get(pk=data["user"])
+        target_user = data["user"]
         att = record_attendance(
             user=target_user,
             date=data["date"],

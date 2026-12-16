@@ -1,5 +1,5 @@
 ﻿from django.urls import include, path
-from rest_framework.routers import DefaultRouter
+from rest_framework.routers import SimpleRouter
 
 from programs.api.cashier_stats import CashierStatsView
 from programs.api.clearance import ApproveProgramView
@@ -9,12 +9,14 @@ from programs.api.views import (
     PresenterAssignmentViewSet,
     ProgramCategoryViewSet,
     ProgramViewSet,
+    ShowLogViewSet,
 )
 
-router = DefaultRouter()
+router = SimpleRouter()
 router.register("categories", ProgramCategoryViewSet, basename="program-category")
 router.register("presenter-assignments", PresenterAssignmentViewSet, basename="presenter-assignment")
 router.register("airtime-slots", AirtimeSlotViewSet, basename="airtime-slot")
+router.register("show-logs", ShowLogViewSet, basename="show-log")
 router.register("clearance", ApproveProgramView, basename="program-clearance")
 router.register("", ProgramViewSet, basename="program")
 

@@ -1,9 +1,9 @@
 from django.urls import include, path
-from rest_framework.routers import DefaultRouter
+from rest_framework.routers import SimpleRouter
 
 from logs.api.views import AuditLogViewSet, BroadcastLogViewSet, StaffActivityLogViewSet
 
-router = DefaultRouter()
+router = SimpleRouter()
 
 # Register the staff activity log endpoint
 router.register("audit", AuditLogViewSet, basename="audit-log")

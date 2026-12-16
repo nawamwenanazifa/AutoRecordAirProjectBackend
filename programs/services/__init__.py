@@ -3,6 +3,7 @@ from programs.services.airtime_slot_service import (  # noqa: F401
     clear_airtime_slot,
     create_airtime_slot,
     log_airtime_completion,
+    record_customer_confirmation,
     register_payment_confirmation_checker,
 )
 from programs.services.presenter_assignment_service import (  # noqa: F401
@@ -20,6 +21,7 @@ __all__ = [
     "clear_airtime_slot",
     "create_airtime_slot",
     "log_airtime_completion",
+    "record_customer_confirmation",
     "register_payment_confirmation_checker",
     "reject_program",
     "remove_presenter",

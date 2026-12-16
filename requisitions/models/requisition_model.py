@@ -98,6 +98,14 @@ class Requisition(BaseModel):
     # BUDGET (§4 "Budget Line (if applicable)")
     # -------------------------------------------------------------------------
 
+    payee = models.CharField(
+        max_length=200, blank=True, default="",
+        help_text=(
+            "Supplier or person to be paid. Blank means the requester. "
+            "Groups the payables report by supplier."
+        ),
+    )
+
     budget_line = models.CharField(
         max_length=100, blank=True, default="",
         help_text="Optional budget line reference (free text or code).",

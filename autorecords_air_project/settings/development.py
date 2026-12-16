@@ -33,6 +33,9 @@ from .base import env, BASE_DIR
 DEBUG = True
 ALLOWED_HOSTS = ["*"]
 
+# Admin site on for local work unless .env says otherwise.
+ADMIN_ENABLED = env.bool("ADMIN_ENABLED", default=True)
+
 
 # ============================================================
 # DATABASE
