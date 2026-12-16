@@ -2,3 +2,4 @@
 from .program_category_views import ProgramCategoryViewSet
 from .airtime_slot_views import AirtimeSlotViewSet
 from .presenter_assignment_views import PresenterAssignmentViewSet
+from .show_log_views import ShowLogViewSet
