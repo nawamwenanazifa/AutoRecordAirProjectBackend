@@ -29,3 +29,6 @@ class UserFactory(factory.django.DjangoModelFactory):
     email = factory.Sequence(lambda n: f"user{n}@autorecordsair.test")
     department = factory.SubFactory(DepartmentFactory)
     role = factory.SubFactory(RoleFactory)
+    # Factory users are system users; employees without a login are made
+    # with has_system_access=False.
+    has_system_access = True

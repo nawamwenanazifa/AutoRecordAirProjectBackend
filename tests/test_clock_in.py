@@ -127,3 +127,24 @@ def test_deactivated_staff_leave_the_board():
     gone = make_user("presenter", is_active=False, is_active_staff=False)
     r = _client(make_user("director")).get("/api/v1/hr/attendance/board/")
     assert gone.pk not in {row["user"] for row in r.data["rows"]}
+
+
+def test_hr_clocks_in_an_employee_without_a_login():
+    hr = make_user("hr_officer")
+    emp = make_user(None, has_system_access=False)
+    with _at(2026, 12, 14, 8, 10):
+        r = _client(hr).post("/api/v1/hr/attendance/clock-in/", {"user": emp.pk}, format="json")
+        assert r.status_code == 201, r.data
+        assert r.data["user"] == emp.pk and r.data["record"]["check_in"] == "08:10:00"
+        # Someone without hr.record_attendance cannot do it for others.
+        r = _client(make_user("presenter")).post("/api/v1/hr/attendance/clock-in/", {"user": emp.pk}, format="json")
+        assert r.status_code == 403
+    with _at(2026, 12, 14, 16, 10):
+        r = _client(hr).post("/api/v1/hr/attendance/clock-out/", {"user": emp.pk}, format="json")
+        assert r.status_code == 200, r.data
+        assert r.data["record"]["worked_minutes"] == 480
+    att = Attendance.objects.get(user=emp)
+    assert att.recorded_by == hr
+    board = _client(hr).get("/api/v1/hr/attendance/board/?date=2026-12-14").data
+    row = next(x for x in board["rows"] if x["user"] == emp.pk)
+    assert row["has_system_access"] is False and row["state"] == "out"

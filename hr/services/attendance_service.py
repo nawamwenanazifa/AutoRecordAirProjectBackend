@@ -226,12 +226,16 @@ def open_shift(user):
 
 
 @transaction.atomic
-def clock_in(*, user, notes=""):
+def clock_in(*, user, notes="", actor=None):
     """Clock the user in now. One clock-in per day.
+
+    ``actor`` is who pressed the button: the user themselves, or HR
+    clocking in an employee who has no system login.
 
     Raises ClockInRefused when the user is still clocked in, has already
     clocked in today, or is on approved leave or a holiday today.
     """
+    actor = actor or user
     today, now = _now_local()
 
     still_open = open_shift(user)
@@ -256,7 +260,7 @@ def clock_in(*, user, notes=""):
         att.status = AttendanceStatus.LATE if att.is_late else AttendanceStatus.PRESENT
         if notes:
             att.notes = notes
-        att.updated_by = user
+        att.updated_by = actor
         att.save(update_fields=["check_in", "is_late", "status", "notes", "updated_by", "updated_at"])
     else:
         late = _is_late(now)
@@ -267,27 +271,28 @@ def clock_in(*, user, notes=""):
             check_in=now,
             is_late=late,
             notes=notes,
-            recorded_by=user,
-            created_by=user,
-            updated_by=user,
+            recorded_by=actor,
+            created_by=actor,
+            updated_by=actor,
         )
 
     record_audit_log(
-        actor=user,
+        actor=actor,
         action="attendance.clock_in",
         entity="hr.Attendance",
         entity_id=att.pk,
-        extra={"date": str(att.date), "time": f"{now:%H:%M}", "is_late": att.is_late},
+        extra={"user_id": str(user.pk), "date": str(att.date), "time": f"{now:%H:%M}", "is_late": att.is_late},
     )
     return att
 
 
 @transaction.atomic
-def clock_out(*, user, notes=""):
+def clock_out(*, user, notes="", actor=None):
     """Clock the user out now, closing their open shift.
 
     Raises ClockOutRefused when there is no open clock-in.
     """
+    actor = actor or user
     att = open_shift(user)
     if att is None:
         raise ClockOutRefused(message="You are not clocked in.")
@@ -295,15 +300,15 @@ def clock_out(*, user, notes=""):
     att.check_out = now
     if notes:
         att.notes = f"{att.notes}\n{notes}".strip() if att.notes else notes
-    att.updated_by = user
+    att.updated_by = actor
     att.save(update_fields=["check_out", "notes", "updated_by", "updated_at"])
 
     record_audit_log(
-        actor=user,
+        actor=actor,
         action="attendance.clock_out",
         entity="hr.Attendance",
         entity_id=att.pk,
-        extra={"date": str(att.date), "time": f"{now:%H:%M}", "worked_minutes": att.worked_minutes},
+        extra={"user_id": str(user.pk), "date": str(att.date), "time": f"{now:%H:%M}", "worked_minutes": att.worked_minutes},
     )
     return att
 

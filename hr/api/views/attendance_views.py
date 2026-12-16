@@ -29,6 +29,8 @@ from accounts.models import User
 from core.constants.roles import ADMIN, DIRECTOR, HR_OFFICER, STATION_MANAGER
 from hr.api.filters import AttendanceFilter
 from core.access import user_has_capability
+from core.exceptions import NotFound as AppNotFound
+from core.exceptions import PermissionDenied as AppPermissionDenied
 from hr.api.permissions import CanRecordAttendance, CanViewAttendance
 from hr.api.serializers import (
     AttendanceCreateSerializer,
@@ -110,17 +112,38 @@ class AttendanceViewSet(viewsets.ReadOnlyModelViewSet):
         """GET /hr/attendance/today/ — am I clocked in?"""
         return Response(self._today_payload(request))
 
+    def _clock_target(self, request):
+        """The caller, or — for HR (hr.record_attendance) — the employee
+        named in ``user``, e.g. staff who have no system login."""
+        target_id = request.data.get("user")
+        if target_id in (None, "", request.user.pk, str(request.user.pk)):
+            return request.user, None
+        if not user_has_capability(request.user, "hr.record_attendance"):
+            raise AppPermissionDenied(message="Only HR can clock in someone else.")
+        target = User.objects.filter(pk=target_id, is_active=True, is_active_staff=True).first()
+        if target is None:
+            raise AppNotFound(message="Employee not found.")
+        return target, request.user
+
+    def _clocked_payload(self, request, target, att):
+        if target.pk == request.user.pk:
+            return self._today_payload(request, closed=att)
+        return {"user": target.pk, "record": AttendanceDetailSerializer(att).data}
+
     @action(detail=False, methods=["post"], url_path="clock-in")
     def clock_in(self, request):
-        """POST /hr/attendance/clock-in/ {"notes": "..."} — clock in now."""
-        clock_in(user=request.user, notes=str(request.data.get("notes", "") or "")[:500])
-        return Response(self._today_payload(request), status=status.HTTP_201_CREATED)
+        """POST /hr/attendance/clock-in/ {"notes": "...", "user"?: id} — clock in now.
+        ``user`` lets HR clock in an employee who has no login."""
+        target, actor = self._clock_target(request)
+        att = clock_in(user=target, actor=actor, notes=str(request.data.get("notes", "") or "")[:500])
+        return Response(self._clocked_payload(request, target, att), status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"], url_path="clock-out")
     def clock_out(self, request):
-        """POST /hr/attendance/clock-out/ {"notes": "..."} — clock out now."""
-        att = clock_out(user=request.user, notes=str(request.data.get("notes", "") or "")[:500])
-        return Response(self._today_payload(request, closed=att))
+        """POST /hr/attendance/clock-out/ {"notes": "...", "user"?: id} — clock out now."""
+        target, actor = self._clock_target(request)
+        att = clock_out(user=target, actor=actor, notes=str(request.data.get("notes", "") or "")[:500])
+        return Response(self._clocked_payload(request, target, att))
 
     @action(detail=False, methods=["get"])
     def board(self, request):

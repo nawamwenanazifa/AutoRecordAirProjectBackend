@@ -172,7 +172,11 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("hr.view_salary", "HR", "View salary data", [HR_OFFICER, DIRECTOR, ADMIN, FINANCE_MANAGER]),
 
     # --- Staff accounts and system settings -----------------------------------
-    _c("staff.manage", "System", "Add and edit staff accounts",
+    _c("staff.grant_access", "System",
+       "Give an employee system access (username, password, role) or take it away",
+       [DIRECTOR, ADMIN],
+       "Employees are registered without a login. Cannot be taken away from the Director or Admin role."),
+    _c("staff.manage", "System", "Register and edit employees",
        [STATION_MANAGER, DIRECTOR, ADMIN]),
     _c("staff.activate", "System", "Activate or deactivate user accounts", [DIRECTOR, ADMIN],
        "A deactivated user cannot sign in and is signed out everywhere. "
@@ -191,6 +195,7 @@ _BY_CODE = {c.code: c for c in CAPABILITIES}
 LOCKED_ROLE_GRANTS = {
     "system.manage_permissions": frozenset({DIRECTOR, ADMIN}),
     "staff.activate": frozenset({DIRECTOR, ADMIN}),
+    "staff.grant_access": frozenset({DIRECTOR, ADMIN}),
 }
 
 assert len(_BY_CODE) == len(CAPABILITIES), "duplicate capability code"

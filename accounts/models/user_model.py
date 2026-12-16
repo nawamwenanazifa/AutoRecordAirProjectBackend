@@ -9,7 +9,21 @@ from core.validators.fields import phone_number_validator
 
 
 class User(AbstractUser):
-    email = models.EmailField(unique=True)
+    """A staff member (employee) of the station.
+
+    Being an employee and being a system user are separate. Every row is
+    an employee; only rows with ``has_system_access`` can sign in. HR
+    registers employees without a login, and someone holding the
+    ``staff.grant_access`` right later gives them a username, password,
+    role and rights (accounts.services.grant_system_access).
+
+        is_active_staff   employed (False once they leave)
+        has_system_access may sign in (False for employees without a login)
+        is_active         Django's switch; False blocks everything
+    """
+
+    # Employees without a login may have no email address.
+    email = models.EmailField(unique=True, null=True, blank=True)
     employee_id = models.CharField(max_length=20, unique=True, null=True, blank=True)
     phone_number = models.CharField(max_length=20, blank=True, validators=[phone_number_validator])
     
@@ -32,6 +46,15 @@ class User(AbstractUser):
         default=True,
         help_text="Employment status, distinct from is_active (login access).",
     )
+    has_system_access = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="May sign in. Employees are registered without a login; access is granted separately.",
+    )
+    access_granted_at = models.DateTimeField(null=True, blank=True)
+    access_granted_by = models.ForeignKey(
+        "self", related_name="+", null=True, blank=True, on_delete=models.SET_NULL,
+    )
 
     objects = UserManager()
 
@@ -40,6 +63,16 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.get_full_name() or self.username
+
+    def save(self, *args, **kwargs):
+        # Unique column: store "no email" as NULL, never as "".
+        if not self.email:
+            self.email = None
+        super().save(*args, **kwargs)
+
+    @property
+    def can_sign_in(self):
+        return bool(self.is_active and (self.has_system_access or self.is_superuser))
 
     @property
     def active_role_slugs(self):

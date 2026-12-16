@@ -133,12 +133,10 @@ def test_director_role_is_handed_out_only_by_director_or_admin():
     assert r.status_code == 200, r.data
 
 
-def test_password_reset_by_manager_is_hashed_and_ends_sessions():
+def test_password_cannot_be_set_through_a_plain_edit():
     sm = make_user("station_manager")
     staff = make_user("presenter")
-    _login(staff.username)
     r = _client(sm).patch(f"/api/v1/users/{staff.pk}/", {"password": "AnotherStrong!987"}, format="json")
-    assert r.status_code == 200, r.data
+    assert r.status_code == 200
     staff.refresh_from_db()
-    assert staff.check_password("AnotherStrong!987")
-    assert not OutstandingToken.objects.filter(user=staff).exclude(blacklistedtoken__isnull=False).exists()
+    assert staff.check_password(PASSWORD)
