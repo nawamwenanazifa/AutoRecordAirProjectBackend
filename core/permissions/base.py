@@ -8,7 +8,6 @@ from typing import Any, ClassVar
 from django.core.exceptions import ImproperlyConfigured
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from core.constants.permissions import ALL_PERMISSIONS
 from core.constants.roles.role_tiers import get_highest_tier
 from core.exceptions import PermissionDenied as AppPermissionDenied
 
@@ -31,9 +30,13 @@ def _normalize_code(permission):
 
 
 def _validate_known(code):
-    if code not in ALL_PERMISSIONS:
+    # Permission codes are the capabilities in core/access/capabilities.py,
+    # the same list Settings edits.
+    from core.access import get_capability
+
+    if get_capability(code) is None:
         raise ImproperlyConfigured(
-            f"Unknown permission code {code!r}. Add it under core/constants/permissions/."
+            f"Unknown permission code {code!r}. Add it to core/access/capabilities.py."
         )
 
 
@@ -158,6 +161,36 @@ def RoleRequired(*roles):
         raise ImproperlyConfigured("RoleRequired needs at least one role.")
     name = "RoleRequired_" + "_".join(sorted(flat))[:60]
     return type(name, (HasRoleOrSuperuser,), {"required_roles": tuple(sorted(set(flat)))})
+
+
+class HasCapability(BaseAppPermission):
+    """The user must have ``required_capability`` (core/access): role
+    defaults plus the overrides saved in Settings. Superusers pass."""
+
+    required_capability: ClassVar[str] = ""
+
+    def has_permission(self, request, view):
+        from core.access import user_has_capability
+
+        user = getattr(request, "user", None)
+        if not _is_active_user(user):
+            return self.deny(request, view, "Authentication required.")
+        if user_has_capability(user, self.required_capability):
+            return True
+        return self.deny(
+            request, view, "Your access rights do not allow this action.",
+            code="CAPABILITY_REQUIRED", extra={"required_capability": self.required_capability},
+        )
+
+
+def Capability(code):
+    """Permission class factory for one capability code (core/access)."""
+    from core.access import get_capability
+
+    if get_capability(code) is None:
+        raise ImproperlyConfigured(f"Unknown capability {code!r}. Add it to core/access/capabilities.py.")
+    name = "Capability_" + code.replace(".", "_")
+    return type(name, (HasCapability,), {"required_capability": code})
 
 
 def InRoleGroup(role_group):
@@ -330,6 +363,8 @@ class IsReadOnlyRequest(BaseAppPermission):
 
 __all__ = [
     "AllOf",
+    "Capability",
+    "HasCapability",
     "AnyOf",
     "BaseAppPermission",
     "HasActiveRole",

@@ -20,7 +20,7 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core.constants.roles.role_groups import PROGRAM_AUTHORITIES
+from core.access import user_has_capability
 from programs.api.filters import AirtimeSlotFilter
 from programs.api.permissions import (
     CanScheduleAirtime,
@@ -42,15 +42,8 @@ from programs.services import (
 
 
 # --- Row visibility ---------------------------------------------------------
-_FULL_VISIBILITY_ROLES = frozenset({
-    "programs_director", "station_manager", "director", "admin",
-})
-
-
 def _has_full_visibility(user):
-    return bool(
-        getattr(user, "active_role_slugs", frozenset()) & _FULL_VISIBILITY_ROLES
-    )
+    return user_has_capability(user, "airtime.view_all")
 
 
 class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
@@ -133,13 +126,12 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=["post"], parser_classes=[MultiPartParser, FormParser, JSONParser])
     def complete(self, request, pk=None):
         """POST /programs/airtime-slots/{id}/complete/ — log the airing and attach proof."""
-        slugs = getattr(request.user, "active_role_slugs", frozenset())
         slot = log_airtime_completion(
             slot_id=pk,
             actor=request.user,
             notes=request.data.get("notes", ""),
             # Presenters, producers and engineers may only log their own slots.
-            restrict_to_own=not (request.user.is_superuser or slugs & PROGRAM_AUTHORITIES),
+            restrict_to_own=not user_has_capability(request.user, "airtime.clear"),
         )
         
         if "completion_proof" in request.FILES:

@@ -7,14 +7,8 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 
-from core.constants.roles.role_groups import (
-    CLIENT_DESK,
-    CLIENT_VIEWERS,
-    EXECUTIVE,
-    PROGRAM_AUTHORITIES,
-)
-from core.constants.roles.roles import FINANCE_MANAGER, PRODUCTION_MANAGER, SALES_MANAGER
-from core.permissions import RoleRequired
+from core.access import user_has_capability
+from core.permissions import Capability
 from rest_framework.response import Response
 
 from products.api.serializers import EnrollmentSerializer, ProductSerializer
@@ -45,7 +39,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         # Everyone may read the price list; only management changes it.
         if self.action in {"list", "retrieve"}:
             return [IsAuthenticated()]
-        return [RoleRequired(EXECUTIVE, SALES_MANAGER, FINANCE_MANAGER)()]
+        return [Capability("product.manage")()]
 
 
 class EnrollmentViewSet(viewsets.ModelViewSet):
@@ -62,16 +56,16 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
-            return [RoleRequired(CLIENT_VIEWERS)()]
+            return [Capability("enrollment.view")()]
         if self.action == "create":
-            return [RoleRequired(CLIENT_DESK)()]
+            return [Capability("enrollment.create")()]
         if self.action == "destroy":
-            return [RoleRequired(EXECUTIVE)()]
+            return [Capability("enrollment.delete")()]
         if self.action == "confirm":
             # The view also enforces maker-checker (not your own enrollment).
-            return [IsAuthenticated()]
+            return [Capability("enrollment.confirm")()]
         # partial_update / update / ready_for_scheduling: desk and production staff.
-        return [RoleRequired(CLIENT_DESK, PROGRAM_AUTHORITIES, PRODUCTION_MANAGER)()]
+        return [Capability("enrollment.update")()]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -191,14 +185,6 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
             return Response(
                 {"error": "Only 'Received' or 'Processed' enrollments can be confirmed."},
                 status=400
-            )
-        
-        # Role check: Only Accountants, Finance, Directors, or Admins can confirm
-        role_name = getattr(request.user.role, "name", "") if request.user.role else ""
-        if role_name not in ["accountant", "finance", "director", "admin"]:
-            return Response(
-                {"error": "Only Accountants, Finance, Directors, or Admins can confirm."},
-                status=403
             )
         
         # Maker-Checker: Cannot confirm own enrollment

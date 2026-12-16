@@ -3,8 +3,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from accounts.api.serializers import DepartmentSerializer
 from accounts.models import Department
-from core.constants.roles.role_groups import SYSTEM_ADMINS
-from core.permissions import RoleRequired
+from core.permissions import Capability
 
 
 class DepartmentViewSet(viewsets.ModelViewSet):
@@ -16,4 +15,4 @@ class DepartmentViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
             return [IsAuthenticated()]
-        return [RoleRequired(SYSTEM_ADMINS)()]
+        return [Capability("system.manage_departments")()]

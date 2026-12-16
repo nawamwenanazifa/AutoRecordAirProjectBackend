@@ -1,5 +1,7 @@
 from core.permissions.base import (  # noqa: F401
     AllOf,
+    Capability,
+    HasCapability,
     AnyOf,
     BaseAppPermission,
     HasActiveRole,

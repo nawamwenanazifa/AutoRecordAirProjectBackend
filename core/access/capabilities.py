@@ -1,0 +1,181 @@
+"""core/access/capabilities.py
+==============================
+
+Every action the API gates, in one list. Each entry has:
+
+    code          stable id used by views, the frontend and overrides
+    module        heading it is grouped under in Settings
+    label         what an administrator sees
+    default_roles roles that have it unless Settings says otherwise
+
+Views gate with ``Capability("<code>")`` (core.permissions). The
+Settings page reads this list from ``/api/v1/permissions/catalog/`` and
+saves per-role and per-user overrides; the resolver applies them. So the
+toggles in Settings change exactly what the API enforces.
+
+Superusers always pass. The defaults below are the spec's RBAC table (§4)
+and the requisition chain (Finance → Station Manager → Director →
+Accountant).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from core.constants.roles.role_groups import (
+    AUDIT_VIEWERS,
+    CLIENT_DESK,
+    CLIENT_STATUS_AUTHORITIES,
+    CLIENT_VIEWERS,
+    EXECUTIVE,
+    FINANCE_AUTHORIZERS,
+    FINANCE_DESK,
+    FINANCE_VIEWERS,
+    MANAGEMENT,
+    OPERATIONAL_REPORT_VIEWERS,
+    PROGRAM_AUTHORITIES,
+    REQUISITION_DIRECTOR_AUTHORIZERS,
+    REQUISITION_FINANCE_REVIEWERS,
+    REQUISITION_PAYMENT_EXECUTORS,
+    REQUISITION_SM_APPROVERS,
+    SYSTEM_ADMINS,
+)
+from core.constants.roles.roles import (
+    ACCOUNTANT,
+    ADMIN,
+    DIRECTOR,
+    FINANCE,
+    FINANCE_MANAGER,
+    HR_OFFICER,
+    PRESENTER,
+    PRODUCER,
+    PRODUCTION_MANAGER,
+    PROGRAMS_DIRECTOR,
+    SALES_MANAGER,
+    STATION_MANAGER,
+)
+
+
+@dataclass(frozen=True)
+class CapabilityDef:
+    code: str
+    module: str
+    label: str
+    default_roles: frozenset = field(default_factory=frozenset)
+    description: str = ""
+
+    def as_dict(self):
+        return {
+            "code": self.code,
+            "module": self.module,
+            "label": self.label,
+            "description": self.description,
+            "default_roles": sorted(self.default_roles),
+        }
+
+
+def _c(code, module, label, roles, description=""):
+    flat = set()
+    for r in roles if isinstance(roles, (list, tuple)) else [roles]:
+        flat |= set(r) if isinstance(r, (set, frozenset)) else {r}
+    return CapabilityDef(code, module, label, frozenset(flat), description)
+
+
+HR_DESK = frozenset({HR_OFFICER}) | EXECUTIVE
+
+CAPABILITIES: tuple[CapabilityDef, ...] = (
+    # --- Requisitions (requisition spec §2, §5) ----------------------------
+    _c("requisition.view_all", "Requisitions", "See every requisition (others see only their own)",
+       [FINANCE_MANAGER, FINANCE, ACCOUNTANT, STATION_MANAGER, DIRECTOR, ADMIN, HR_OFFICER]),
+    _c("requisition.review", "Requisitions", "Finance review: check, forward to Station Manager or Director, close",
+       REQUISITION_FINANCE_REVIEWERS),
+    _c("requisition.approve", "Requisitions", "Station Manager approval or decline", REQUISITION_SM_APPROVERS),
+    _c("requisition.authorize_payment", "Requisitions", "Director authorisation of payment",
+       REQUISITION_DIRECTOR_AUTHORIZERS),
+    _c("requisition.execute_payment", "Requisitions", "Accountant pays an authorised requisition",
+       REQUISITION_PAYMENT_EXECUTORS),
+
+    # --- Finance (§2.C, §2.E) ----------------------------------------------
+    _c("finance.view", "Finance", "View payments, expenses, budgets and the cashbook", FINANCE_VIEWERS),
+    _c("finance.record", "Finance", "Record expenses, purchase orders, refunds and petty cash", FINANCE_DESK),
+    _c("finance.confirm_payment", "Finance", "Confirm or reject a recorded payment", FINANCE_DESK,
+       "Nobody can confirm a payment they recorded themselves."),
+    _c("finance.authorize", "Finance", "Approve budgets and purchase orders", FINANCE_AUTHORIZERS),
+    _c("finance.view_reports", "Finance", "View finance statements (income statement, summary)", FINANCE_VIEWERS),
+    _c("finance.view_invoices", "Finance", "View invoices, receipts and client ledgers",
+       [FINANCE_VIEWERS, CLIENT_DESK]),
+    _c("finance.issue_invoice", "Finance", "Issue invoices", CLIENT_DESK),
+    _c("finance.record_payment", "Finance", "Record a client payment", CLIENT_DESK),
+    _c("finance.approve_refund", "Finance", "Approve a refund", [STATION_MANAGER, FINANCE_MANAGER]),
+    _c("finance.authorize_refund", "Finance", "Authorise a refund", DIRECTOR),
+    _c("finance.process_refund", "Finance", "Pay out an authorised refund", [ACCOUNTANT, FINANCE, FINANCE_MANAGER]),
+
+    # --- Programs and airtime (§2.B, §2.E) ---------------------------------
+    _c("program.create", "Programs", "Create programs and categories", PROGRAM_AUTHORITIES),
+    _c("program.update", "Programs", "Edit programs", PROGRAM_AUTHORITIES),
+    _c("program.approve", "Programs", "Approve or reject a program", PROGRAM_AUTHORITIES),
+    _c("program.delete", "Programs", "Delete a program", EXECUTIVE),
+    _c("airtime.view_all", "Programs", "See every airtime slot (presenters see their own)",
+       [PROGRAMS_DIRECTOR, STATION_MANAGER, DIRECTOR, ADMIN]),
+    _c("airtime.schedule", "Programs", "Schedule airtime slots", [PROGRAM_AUTHORITIES, PRODUCTION_MANAGER]),
+    _c("airtime.clear", "Programs", "Clear a paid, approved slot to air", PROGRAM_AUTHORITIES),
+    _c("airtime.log_completion", "Programs", "Log that a slot aired", [PROGRAM_AUTHORITIES, PRESENTER, PRODUCER],
+       "Presenters and producers can only log their own slots."),
+
+    # --- Clients (§2.A) ----------------------------------------------------
+    _c("client.view", "Clients", "View clients and contacts", CLIENT_VIEWERS),
+    _c("client.manage", "Clients", "Register and edit clients and contacts", CLIENT_DESK),
+    _c("client.change_status", "Clients", "Suspend, blacklist or reactivate a client", CLIENT_STATUS_AUTHORITIES),
+    _c("client.delete", "Clients", "Delete a client", EXECUTIVE),
+
+    # --- Products and orders -------------------------------------------------
+    _c("product.manage", "Products & orders", "Create and edit products", [EXECUTIVE, SALES_MANAGER, FINANCE_MANAGER]),
+    _c("enrollment.view", "Products & orders", "View client orders", CLIENT_VIEWERS),
+    _c("enrollment.create", "Products & orders", "Take a client order", CLIENT_DESK),
+    _c("enrollment.update", "Products & orders", "Process an order and release it for scheduling",
+       [CLIENT_DESK, PROGRAM_AUTHORITIES, PRODUCTION_MANAGER]),
+    _c("enrollment.confirm", "Products & orders", "Confirm an order (accountant check)",
+       [ACCOUNTANT, FINANCE, DIRECTOR, ADMIN], "Nobody can confirm an order they took themselves."),
+    _c("enrollment.delete", "Products & orders", "Delete an order", EXECUTIVE),
+
+    # --- Reports and logs (§2.C, §5) ----------------------------------------
+    _c("reports.financial", "Reports & logs", "Financial reports", FINANCE_VIEWERS),
+    _c("reports.operational", "Reports & logs", "Operational reports", OPERATIONAL_REPORT_VIEWERS),
+    _c("logs.audit", "Reports & logs", "Audit trail", AUDIT_VIEWERS),
+    _c("logs.staff_activity", "Reports & logs", "Staff activity log", AUDIT_VIEWERS),
+    _c("logs.broadcast", "Reports & logs", "Jazlah Soho broadcast logs", MANAGEMENT),
+
+    # --- HR (§2.D) -----------------------------------------------------------
+    _c("hr.view_staff", "HR", "View staff records", HR_DESK),
+    _c("hr.register_staff", "HR", "Register staff", HR_DESK),
+    _c("hr.update_staff", "HR", "Update staff records", HR_DESK),
+    _c("hr.view_activity_logs", "HR", "View staff activity", [HR_DESK, FINANCE_MANAGER]),
+    _c("hr.record_attendance", "HR", "Record attendance", HR_DESK),
+    _c("hr.approve_leave", "HR", "Approve or reject leave", HR_DESK),
+    _c("hr.create_performance_review", "HR", "Create performance reviews", HR_DESK),
+    _c("hr.manage_salary", "HR", "Create or change salary structures", [HR_OFFICER, DIRECTOR, ADMIN]),
+    _c("hr.view_salary", "HR", "View salary data", [HR_OFFICER, DIRECTOR, ADMIN, FINANCE_MANAGER]),
+
+    # --- Staff accounts and system settings -----------------------------------
+    _c("staff.manage", "System", "Add, edit, deactivate and reactivate staff accounts",
+       [STATION_MANAGER, DIRECTOR, ADMIN]),
+    _c("staff.view_presenters", "System", "See the presenter list",
+       [DIRECTOR, STATION_MANAGER, PRESENTER, PROGRAMS_DIRECTOR]),
+    _c("system.manage_departments", "System", "Edit departments, branches and companies", SYSTEM_ADMINS),
+    _c("system.manage_permissions", "System", "Change access rights in Settings", SYSTEM_ADMINS,
+       "Cannot be taken away from the Director or Admin role, so nobody is locked out."),
+)
+
+CAPABILITY_CODES = frozenset(c.code for c in CAPABILITIES)
+_BY_CODE = {c.code: c for c in CAPABILITIES}
+
+# Role-level revokes the API refuses, so Settings can never lock everyone out.
+LOCKED_ROLE_GRANTS = {
+    "system.manage_permissions": frozenset({DIRECTOR, ADMIN}),
+}
+
+assert len(_BY_CODE) == len(CAPABILITIES), "duplicate capability code"
+
+
+def get_capability(code):
+    """The CapabilityDef for ``code``, or None."""
+    return _BY_CODE.get(code)

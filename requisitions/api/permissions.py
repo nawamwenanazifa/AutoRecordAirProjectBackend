@@ -3,30 +3,24 @@ requisitions/api/permissions.py
 ===============================
 Permission classes for the Requisition workflow.
 
-Each workflow step is gated to the department the spec assigns it to
-(Requisition spec §2 and §5). The service layer adds the rules that
-need the record itself: correct predecessor status, and no
-self-approval.
+Each workflow step is a capability (core/access/capabilities.py): by
+default the department the spec assigns it to (Requisition spec §2 and
+§5), changeable in Settings. The service layer adds the rules that need
+the record itself: correct predecessor status, and no self-approval.
 """
 from rest_framework.permissions import IsAuthenticated
 
-from core.constants.roles.role_groups import (
-    REQUISITION_DIRECTOR_AUTHORIZERS,
-    REQUISITION_FINANCE_REVIEWERS,
-    REQUISITION_PAYMENT_EXECUTORS,
-    REQUISITION_SM_APPROVERS,
-)
-from core.permissions import RoleRequired
+from core.permissions import Capability
 
 
 class CanCreateRequisition(IsAuthenticated):
-    """Any staff member may raise a requisition (§5.A)."""
+    """Any signed-in staff member may raise a requisition (spec §2)."""
 
 
-CanReviewRequisition = RoleRequired(REQUISITION_FINANCE_REVIEWERS)
-CanApproveRequisition = RoleRequired(REQUISITION_SM_APPROVERS)
-CanAuthorizePayment = RoleRequired(REQUISITION_DIRECTOR_AUTHORIZERS)
-CanExecutePayment = RoleRequired(REQUISITION_PAYMENT_EXECUTORS)
+CanReviewRequisition = Capability("requisition.review")
+CanApproveRequisition = Capability("requisition.approve")
+CanAuthorizePayment = Capability("requisition.authorize_payment")
+CanExecutePayment = Capability("requisition.execute_payment")
 
 __all__ = [
     "CanApproveRequisition",

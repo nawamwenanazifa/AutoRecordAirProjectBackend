@@ -16,31 +16,21 @@ These were previously coarse permission codes compiled from each
 role's view/create/approve flags, which let roles such as Presenter
 read every payment.
 """
-from core.constants.roles.role_groups import (
-    CLIENT_DESK,
-    FINANCE_AUTHORIZERS,
-    FINANCE_DESK,
-    FINANCE_VIEWERS,
-)
-from core.constants.roles.roles import ACCOUNTANT, DIRECTOR, FINANCE, FINANCE_MANAGER, STATION_MANAGER
-from core.permissions import RoleRequired
+from core.permissions import Capability
 
-CanViewFinance = RoleRequired(FINANCE_VIEWERS)
-CanRecordFinance = RoleRequired(FINANCE_DESK)
-CanConfirmPayment = RoleRequired(FINANCE_DESK)
-CanAuthorizeFinance = RoleRequired(FINANCE_AUTHORIZERS)
-CanViewFinanceReports = RoleRequired(FINANCE_VIEWERS)
-
-# The front desk raises invoices and takes money in (§2.E steps 3–4).
-CanViewInvoices = RoleRequired(FINANCE_VIEWERS | CLIENT_DESK)
-CanRecordInvoices = RoleRequired(CLIENT_DESK)
-CanRecordPayment = RoleRequired(CLIENT_DESK)
-
-# Refunds: Finance raises, Station Manager approves, Director authorizes,
-# Accountant pays out (mirrors the requisition chain).
-CanApproveRefund = RoleRequired(STATION_MANAGER, FINANCE_MANAGER)
-CanAuthorizeRefund = RoleRequired(DIRECTOR)
-CanProcessRefund = RoleRequired(ACCOUNTANT, FINANCE, FINANCE_MANAGER)
+# Each class is one capability (core/access/capabilities.py): the defaults
+# below are the RBAC table, and Settings can change them per role or user.
+CanViewFinance = Capability("finance.view")
+CanRecordFinance = Capability("finance.record")
+CanConfirmPayment = Capability("finance.confirm_payment")
+CanAuthorizeFinance = Capability("finance.authorize")
+CanViewFinanceReports = Capability("finance.view_reports")
+CanViewInvoices = Capability("finance.view_invoices")
+CanRecordInvoices = Capability("finance.issue_invoice")
+CanRecordPayment = Capability("finance.record_payment")
+CanApproveRefund = Capability("finance.approve_refund")
+CanAuthorizeRefund = Capability("finance.authorize_refund")
+CanProcessRefund = Capability("finance.process_refund")
 
 __all__ = [
     "CanApproveRefund",

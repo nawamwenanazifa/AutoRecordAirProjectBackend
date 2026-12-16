@@ -1,9 +1,8 @@
 from django.utils.dateparse import parse_date
 from rest_framework import viewsets
 
-from core.constants.roles.role_groups import AUDIT_VIEWERS, MANAGEMENT
 from core.models import AuditLog
-from core.permissions import RoleRequired
+from core.permissions import Capability
 from logs.api.serializers import (
     AuditLogSerializer,
     BroadcastLogSerializer,
@@ -19,7 +18,7 @@ class BroadcastLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
     queryset = BroadcastLog.objects.all()
     serializer_class = BroadcastLogSerializer
-    permission_classes = [RoleRequired(MANAGEMENT)]
+    permission_classes = [Capability("logs.broadcast")]
     filterset_fields = ["program_name"]
     search_fields = ["program_name"]
     ordering_fields = ["air_date", "duration_seconds", "created_at"]
@@ -31,7 +30,7 @@ class StaffActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
     queryset = StaffActivityLog.objects.select_related("user")
     serializer_class = StaffActivityLogSerializer
-    permission_classes = [RoleRequired(AUDIT_VIEWERS)]
+    permission_classes = [Capability("logs.staff_activity")]
     filterset_fields = ["user", "action"]
     search_fields = ["action", "details"]
     ordering_fields = ["created_at"]
@@ -46,7 +45,7 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     entity and actor name).
     """
     serializer_class = AuditLogSerializer
-    permission_classes = [RoleRequired(AUDIT_VIEWERS)]
+    permission_classes = [Capability("logs.audit")]
     filterset_fields = ["action", "entity", "entity_id", "actor"]
     search_fields = ["action", "entity", "entity_id", "actor_repr"]
     ordering_fields = ["created_at", "action", "entity"]
