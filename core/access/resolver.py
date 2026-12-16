@@ -55,6 +55,8 @@ def effective_capabilities(user):
     """frozenset of capability codes this user has."""
     if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", True):
         return frozenset()
+    if not getattr(user, "is_superuser", False) and not getattr(user, "has_system_access", True):
+        return frozenset()
     cached = getattr(user, "_capability_cache", None)
     if cached and cached[0] == _ACCESS_VERSION:
         return cached[1]

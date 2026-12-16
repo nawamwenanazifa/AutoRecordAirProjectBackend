@@ -107,6 +107,7 @@ def attendance_board(*, day):
             "role": getattr(u.role, "name", "") or "",
             "role_display": str(u.role) if u.role else "",
             "department": getattr(u.department, "name", "") or "",
+            "has_system_access": bool(u.has_system_access or u.is_superuser),
             "state": state,
             "attendance_id": att.pk if att else None,
             "status": att.status if att else None,

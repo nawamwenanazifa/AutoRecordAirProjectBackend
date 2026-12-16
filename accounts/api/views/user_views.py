@@ -3,10 +3,18 @@ from rest_framework import generics, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from accounts.api.permissions import CanActivateUsers, CanManageStaff, CanViewPresenterDirectory
+from accounts.api.filters import UserFilterSet
+from accounts.api.permissions import CanActivateUsers, CanGrantAccess, CanManageStaff, CanViewPresenterDirectory
 from accounts.api.serializers import MeSerializer, PresenterOptionSerializer, UserSerializer
+from accounts.api.serializers.user_serializers import GrantAccessSerializer, PasswordSerializer
 from accounts.selectors.user_selectors import list_staff
-from accounts.services import set_user_active
+from core.permissions import AnyOf, Capability
+from accounts.services import (
+    grant_system_access,
+    reset_user_password,
+    revoke_system_access,
+    set_user_active,
+)
 from rest_framework import viewsets
 
 User = get_user_model()
@@ -24,13 +32,82 @@ class MeView(generics.RetrieveUpdateAPIView):
 
 
 class UserViewSet(viewsets.ModelViewSet):
-    """Staff registration (spec section 2.D)."""
+    """Employees (spec section 2.D) and their system access.
+
+    Registering an employee (POST /users/) creates no login. System access
+    is a separate, audited step:
+
+        POST /users/{id}/grant-access/   {username, password, role_id, permissions?}
+        POST /users/{id}/revoke-access/  {reason}
+        POST /users/{id}/set-password/   {password}
+
+    all behind staff.grant_access (Director and Admin by default).
+    Filter the list with ?has_system_access=true|false.
+    """
 
     serializer_class = UserSerializer
     permission_classes = [CanManageStaff]
+    filterset_class = UserFilterSet
+
+    # HR keeps the employee register; staff.manage covers the same for
+    # management. System access has its own actions below.
+    _BY_ACTION = {
+        "list": "hr.view_staff",
+        "retrieve": "hr.view_staff",
+        "create": "hr.register_staff",
+        "update": "hr.update_staff",
+        "partial_update": "hr.update_staff",
+    }
+
+    def get_permissions(self):
+        code = self._BY_ACTION.get(self.action)
+        if code:
+            return [type("EmployeeAccess", (AnyOf,), {"permission_classes": (CanManageStaff, Capability(code))})()]
+        return super().get_permissions()
+    search_fields = ["first_name", "last_name", "username", "employee_id", "email"]
 
     def get_queryset(self):
-        return list_staff()
+        return list_staff().select_related("access_granted_by")
+
+    def destroy(self, request, *args, **kwargs):
+        # Employees are never deleted (their records hang off them);
+        # deactivate instead.
+        return Response(
+            {"error": {"code": "NOT_ALLOWED", "message": "Employees cannot be deleted. Deactivate them instead."}},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def _respond(self, user):
+        user.refresh_from_db()
+        return Response(UserSerializer(user, context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=["post"], url_path="grant-access", permission_classes=[CanGrantAccess])
+    def grant_access(self, request, pk=None):
+        user = self.get_object()
+        s = GrantAccessSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        grant_system_access(
+            user=user, actor=request.user,
+            username=s.validated_data["username"],
+            password=s.validated_data["password"],
+            role=s.validated_data["role_id"],
+            permissions=s.validated_data.get("permissions"),
+        )
+        return self._respond(user)
+
+    @action(detail=True, methods=["post"], url_path="revoke-access", permission_classes=[CanGrantAccess])
+    def revoke_access(self, request, pk=None):
+        user = self.get_object()
+        revoke_system_access(user=user, actor=request.user, reason=str(request.data.get("reason", "") or "")[:500])
+        return self._respond(user)
+
+    @action(detail=True, methods=["post"], url_path="set-password", permission_classes=[CanGrantAccess])
+    def set_password(self, request, pk=None):
+        user = self.get_object()
+        s = PasswordSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        reset_user_password(user=user, actor=request.user, password=s.validated_data["password"])
+        return self._respond(user)
 
     @action(
         detail=False,

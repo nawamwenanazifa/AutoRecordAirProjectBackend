@@ -4,12 +4,28 @@ from django.contrib.auth import get_user_model
 User = get_user_model()
 
 
+def _placeholder_username():
+    """Usernames are unique, so an employee without a login gets an
+    internal one. It is replaced when access is granted and is never a
+    working login (the account has no usable password)."""
+    import uuid
+
+    while True:
+        candidate = f"emp-{uuid.uuid4().hex[:10]}"
+        if not User.objects.filter(username=candidate).exists():
+            return candidate
+
+
 @transaction.atomic
 def register_staff_member(*, actor, data, password=None):
+    """Register an employee. No login is created.
+
+    The employee can be given system access later, as a separate step,
+    by someone with ``staff.grant_access`` (grant_system_access). Any
+    username or password in ``data`` is ignored on purpose.
     """
-    Creates a new staff member.
-    Only sets fields that exist on the User model.
-    """
+    from core.services.audit import record_audit_log
+
     # Determine the company
     target_company = data.get("company_id") or data.get("company")
     if not getattr(actor, 'is_superuser', False):
@@ -28,19 +44,26 @@ def register_staff_member(*, actor, data, password=None):
             company_id = target_company  # already a UUID
 
     user = User.objects.create_user(
-        username=data.get("username"),
-        email=data.get("email"),
-        password=password,
+        username=_placeholder_username(),
+        email=data.get("email") or None,
+        password=None,
         first_name=data.get("first_name", ""),
         last_name=data.get("last_name", ""),
         phone_number=data.get("phone_number", ""),
-        employee_id=data.get("employee_id"),
+        employee_id=data.get("employee_id") or None,
         department_id=department.pk if department else None,
         role_id=role.pk if role else None,
         company_id=company_id,
         is_active_staff=True,
+        has_system_access=False,
     )
-
+    record_audit_log(
+        actor=actor,
+        action="employee.registered",
+        entity="accounts.User",
+        entity_id=user.pk,
+        extra={"name": user.get_full_name(), "employee_id": user.employee_id},
+    )
     return user
 
 
@@ -108,5 +131,162 @@ def set_user_active(*, user, active, actor, reason=""):
             "reason": (reason or "").strip(),
             "sessions_revoked": revoked,
         },
+    )
+    return user
+
+
+def _validate_username(username, *, exclude_pk):
+    import re
+
+    from core.exceptions import ValidationError
+
+    username = (username or "").strip()
+    if not re.fullmatch(r"[\w.@+-]{3,150}", username):
+        raise ValidationError(
+            message="Username must be 3 to 150 letters, digits or . @ + - _ with no spaces.",
+            code="USERNAME_INVALID",
+        )
+    if username.lower().startswith("emp-"):
+        raise ValidationError(message="Usernames starting with 'emp-' are reserved.", code="USERNAME_INVALID")
+    if User.objects.filter(username__iexact=username).exclude(pk=exclude_pk).exists():
+        raise ValidationError(message="That username is already taken.", code="USERNAME_TAKEN")
+    return username
+
+
+def _validate_password(password, user):
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from core.exceptions import ValidationError
+
+    try:
+        validate_password(password or "", user)
+    except DjangoValidationError as exc:
+        raise ValidationError(message=" ".join(exc.messages), code="PASSWORD_INVALID")
+
+
+@transaction.atomic
+def grant_system_access(*, user, actor, username, password, role, permissions=None):
+    """Turn an employee into a system user.
+
+    Sets the username, password and role, and optionally personal
+    rights (``permissions``: {capability code: True/False}) on top of
+    the role. Only employed, active staff can be given access.
+    """
+    from django.utils import timezone
+
+    from accounts.models import UserPermission
+    from core.access import bump_access_version, get_capability, user_has_capability
+    from core.constants.roles.protected_roles import PROTECTED_ROLES
+    from core.exceptions import PermissionDenied, ValidationError
+    from core.services.audit import record_audit_log
+
+    if user.pk == actor.pk:
+        raise ValidationError(message="You cannot change your own system access.", code="SELF_STATUS_CHANGE")
+    if user.has_system_access:
+        raise ValidationError(
+            message="This employee already has system access. Use Reset password to change their password.",
+            code="ACCESS_ALREADY_GRANTED",
+        )
+    if not (user.is_active and user.is_active_staff):
+        raise ValidationError(
+            message="This employee is deactivated. Activate them before giving system access.",
+            code="EMPLOYEE_INACTIVE",
+        )
+    if role is None:
+        raise ValidationError(message="Choose the role this person will have in the system.", code="ROLE_REQUIRED")
+    if role.name in PROTECTED_ROLES and not user_has_capability(actor, "system.manage_permissions"):
+        raise PermissionDenied(message="Only the Director or an Admin can give this role.")
+
+    permissions = permissions or {}
+    if permissions and not user_has_capability(actor, "system.manage_permissions"):
+        raise PermissionDenied(message="Changing personal rights needs the right to change access rights.")
+    for code in permissions:
+        if get_capability(code) is None:
+            raise ValidationError(message=f"Unknown right: {code}.", code="UNKNOWN_PERMISSION")
+
+    user.username = _validate_username(username, exclude_pk=user.pk)
+    _validate_password(password, user)
+    user.set_password(password)
+    user.role = role
+    user.has_system_access = True
+    user.access_granted_at = timezone.now()
+    user.access_granted_by = actor
+    user.save(update_fields=[
+        "username", "password", "role", "has_system_access", "access_granted_at", "access_granted_by",
+    ])
+
+    for code, granted in permissions.items():
+        UserPermission.objects.filter(user=user, permission_code=code, is_deleted=False).delete()
+        if granted is not None:
+            UserPermission.objects.create(user=user, permission_code=code, granted=bool(granted), granted_by=actor)
+    if permissions:
+        bump_access_version()
+
+    record_audit_log(
+        actor=actor,
+        action="user.access_granted",
+        entity="accounts.User",
+        entity_id=user.pk,
+        extra={"username": user.username, "role": role.name, "personal_rights": permissions},
+    )
+    return user
+
+
+@transaction.atomic
+def revoke_system_access(*, user, actor, reason=""):
+    """Take sign-in away from a system user; they stay an employee.
+
+    Their password is removed, every session ends and their personal
+    rights are cleared. Their records and attendance are kept.
+    """
+    from accounts.models import UserPermission
+    from core.access import bump_access_version
+    from core.exceptions import PermissionDenied, ValidationError
+    from core.services.audit import record_audit_log
+
+    if user.pk == actor.pk:
+        raise ValidationError(message="You cannot change your own system access.", code="SELF_STATUS_CHANGE")
+    if user.is_superuser and not actor.is_superuser:
+        raise PermissionDenied(message="Only a superuser can change a superuser's access.")
+    if not user.has_system_access:
+        raise ValidationError(message="This employee has no system access.", code="NO_SYSTEM_ACCESS")
+
+    user.has_system_access = False
+    user.set_unusable_password()
+    user.save(update_fields=["has_system_access", "password"])
+    revoked = revoke_all_sessions(user)
+    cleared = UserPermission.objects.filter(user=user, is_deleted=False).delete()[0]
+    if cleared:
+        bump_access_version()
+
+    record_audit_log(
+        actor=actor,
+        action="user.access_revoked",
+        entity="accounts.User",
+        entity_id=user.pk,
+        extra={"username": user.username, "reason": (reason or "").strip(), "sessions_revoked": revoked},
+    )
+    return user
+
+
+@transaction.atomic
+def reset_user_password(*, user, actor, password):
+    """Set a new password for a system user and end their sessions."""
+    from core.exceptions import ValidationError
+    from core.services.audit import record_audit_log
+
+    if not user.has_system_access:
+        raise ValidationError(message="Give this employee system access first.", code="NO_SYSTEM_ACCESS")
+    _validate_password(password, user)
+    user.set_password(password)
+    user.save(update_fields=["password"])
+    revoked = revoke_all_sessions(user)
+    record_audit_log(
+        actor=actor,
+        action="user.password_reset",
+        entity="accounts.User",
+        entity_id=user.pk,
+        extra={"username": user.username, "sessions_revoked": revoked},
     )
     return user
