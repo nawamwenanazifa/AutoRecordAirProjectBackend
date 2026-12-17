@@ -128,8 +128,9 @@ def test_pay_all_books_expense_and_blocks_double_payment():
     }, format="json")
     assert again.status_code == 422 and "Kiwanuka" in again.data["error"]["message"]
 
+    # b has no allowance: left out of an allowance run, not given a 0 line.
     allow = c.post("/api/v1/hr/payroll/pay/", {
-        "employees": [str(a.pk)], "pay_type": "allowances", "money_source": "bank_transfer", "period": "2026-12",
+        "employees": [str(a.pk), str(b.pk)], "pay_type": "allowances", "money_source": "bank_transfer", "period": "2026-12",
     }, format="json")
     assert allow.status_code == 201 and D(allow.data["total_paid"]) == D("50000.00")
 

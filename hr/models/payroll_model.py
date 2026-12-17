@@ -76,7 +76,7 @@ class PayeBand(BaseModel):
     rate_percent = models.DecimalField(max_digits=5, decimal_places=2)
 
     class Meta:
-        ordering = ["nationality", "lower_bound", "upper_bound"]
+        ordering = ["-nationality", "lower_bound", "upper_bound"]  # Ugandan first
         verbose_name = "PAYE band"
         verbose_name_plural = "PAYE bands"
         constraints = [

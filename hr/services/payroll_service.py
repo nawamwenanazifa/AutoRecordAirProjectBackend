@@ -269,6 +269,7 @@ def pay_payroll(*, actor, employee_ids, pay_type, money_source, period=None, pai
     )
 
     totals = {k: ZERO for k in ("gross_salary", "nssf", "paye", "net_salary", "allowance", "amount_paid")}
+    paid_count = 0
     for emp in employees:
         f = _figures(emp, structures.get(emp.pk), nssf_percent=hr_settings.nssf_employee_percent, bands=bands)
         line = {
@@ -279,6 +280,11 @@ def pay_payroll(*, actor, employee_ids, pay_type, money_source, period=None, pai
             "allowance": f["allowance"] if pays_allowance else ZERO,
         }
         line["amount_paid"] = _money(line["net_salary"] + line["allowance"])
+        if line["amount_paid"] <= 0:
+            # Nothing set for them (e.g. no allowance): leave them unpaid so
+            # they can still be paid later this month once pay is set.
+            continue
+        paid_count += 1
         PayrollLine.objects.create(
             run=run, employee=emp, period=period,
             employee_name=emp.get_full_name() or emp.username,
@@ -305,7 +311,7 @@ def pay_payroll(*, actor, employee_ids, pay_type, money_source, period=None, pai
         category=ExpenseCategory.SALARIES,
         description=(
             f"Payroll {run.reference_number}: {run.get_pay_type_display().lower()} "
-            f"for {period:%B %Y}, {len(employees)} employee(s), paid by {run.get_money_source_display().lower()}."
+            f"for {period:%B %Y}, {paid_count} employee(s), paid by {run.get_money_source_display().lower()}."
         ),
         paid_to="Staff payroll",
         amount=run.total_paid,
@@ -319,7 +325,7 @@ def pay_payroll(*, actor, employee_ids, pay_type, money_source, period=None, pai
         actor=actor, action="hr.payroll.paid", entity="hr.PayrollRun", entity_id=run.pk,
         extra={
             "reference": run.reference_number, "period": str(period), "pay_type": pay_type,
-            "employees": len(employees), "total_paid": str(run.total_paid),
+            "employees": paid_count, "total_paid": str(run.total_paid),
         },
     )
     return run

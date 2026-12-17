@@ -380,7 +380,7 @@ class Migration(migrations.Migration):
             options={
                 "verbose_name": "PAYE band",
                 "verbose_name_plural": "PAYE bands",
-                "ordering": ["nationality", "lower_bound", "upper_bound"],
+                "ordering": ["-nationality", "lower_bound", "upper_bound"],
                 "constraints": [
                     models.CheckConstraint(
                         condition=models.Q(
