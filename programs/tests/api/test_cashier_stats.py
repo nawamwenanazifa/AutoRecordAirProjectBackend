@@ -11,10 +11,18 @@ from finance.models import Invoice, Payment
 from accounts.models import Role
 
 
+def _staff(username, role_name):
+    """A signed-in member of staff; the stats need the enrollment.view right."""
+    role, _ = Role.objects.get_or_create(name=role_name)
+    return get_user_model().objects.create_user(
+        username=username, email=f"{username}@example.com", role=role, has_system_access=True,
+    )
+
+
 class CashierStatsSeriesTests(TestCase):
     def setUp(self):
         self.client_api = APIClient()
-        self.client_api.force_authenticate(get_user_model().objects.create_user(username="stats-user"))
+        self.client_api.force_authenticate(_staff("stats-user", "reception"))
         client = ClientFactory()
         today = timezone.localdate()
         self.invoice = Invoice.objects.create(
@@ -35,8 +43,7 @@ class CashierStatsSeriesTests(TestCase):
         self.make_payment("cash", "100", True)
         self.make_payment("cash", "50", False)
         for role_name in ("accountant", "finance", "admin", "director", "station_manager"):
-            role, _ = Role.objects.get_or_create(name=role_name)
-            user = get_user_model().objects.create_user(username=f"stats-{role_name}", email=f"stats-{role_name}@example.com", role=role)
+            user = _staff(f"stats-{role_name}", role_name)
             self.client_api.force_authenticate(user)
             response = self.client_api.get("/api/v1/programs/reports/cashier-stats/?days=7")
             self.assertEqual(response.status_code, 200)
@@ -44,7 +51,7 @@ class CashierStatsSeriesTests(TestCase):
             self.assertEqual(response.data["outstanding_balance"], 900)
             self.assertEqual(response.data["purchase_orders_waiting"], 0)
             self.assertEqual(response.data["requisitions_waiting"], 0)
-        self.client_api.force_authenticate(get_user_model().objects.create_user(username="stats-cashier", email="stats-cashier@example.com"))
+        self.client_api.force_authenticate(_staff("stats-cashier", "reception"))
         cashier_response = self.client_api.get("/api/v1/programs/reports/cashier-stats/?days=7")
         self.assertEqual(cashier_response.status_code, 200)
         self.assertNotIn("payments_pending_confirmation", cashier_response.data)
