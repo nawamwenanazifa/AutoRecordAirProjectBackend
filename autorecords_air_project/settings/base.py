@@ -27,21 +27,6 @@ NOTIFICATIONS_EMAIL_ENABLED = env.bool("NOTIFICATIONS_EMAIL_ENABLED", default=Fa
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="AutoRecords Air <no-reply@autorecords.local>")
 
-# --- Client SMS (payment proof, receipts, invoices) ---------------------------
-# Until a provider is set, messages go to the server log (console backend).
-# Africa's Talking: SMS_BACKEND=sms.backends.africastalking.AfricasTalkingSmsBackend
-SMS_ENABLED = env.bool("SMS_ENABLED", default=True)
-SMS_BACKEND = env("SMS_BACKEND", default="sms.backends.console.ConsoleSmsBackend")
-SMS_SEND_IN_BACKGROUND = env.bool("SMS_SEND_IN_BACKGROUND", default=True)
-SMS_DEFAULT_COUNTRY_CODE = env("SMS_DEFAULT_COUNTRY_CODE", default="256")
-SMS_STATION_NAME = env("SMS_STATION_NAME", default="Busoga One FM")
-# Also text the official receipt number when the accountant confirms a payment.
-SMS_SEND_RECEIPT_ON_CONFIRM = env.bool("SMS_SEND_RECEIPT_ON_CONFIRM", default=True)
-SMS_SEND_ON_INVOICE_ISSUE = env.bool("SMS_SEND_ON_INVOICE_ISSUE", default=True)
-AFRICASTALKING_USERNAME = env("AFRICASTALKING_USERNAME", default="")
-AFRICASTALKING_API_KEY = env("AFRICASTALKING_API_KEY", default="")
-AFRICASTALKING_SENDER_ID = env("AFRICASTALKING_SENDER_ID", default="")
-AFRICASTALKING_SANDBOX = env.bool("AFRICASTALKING_SANDBOX", default=False)
 
 # ============================================================
 # CORE SECURITY
@@ -92,7 +77,6 @@ LOCAL_APPS = [
     "products.apps.ProductsConfig",
     "logs.apps.LogsConfig",
     "messaging.apps.MessagingConfig",
-    "sms.apps.SmsConfig",
 
     # --- Facade applications (reusable domain APIs) -----------------
     "company.apps.CompanyConfig",
@@ -276,6 +260,5 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "django.db.backends": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "core": {"handlers": ["console"], "level": "DEBUG", "propagate": False},
-        "sms": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }

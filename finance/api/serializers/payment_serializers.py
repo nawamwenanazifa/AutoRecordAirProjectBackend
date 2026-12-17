@@ -5,35 +5,8 @@ from core.constants.choices import PaymentMethod
 from finance.models import Payment
 
 
-def sms_summary(entity, entity_id):
-    """The latest client SMS about a record, for the UI."""
-    from sms.services import latest_for
 
-    sms = latest_for(entity, entity_id)
-    if sms is None:
-        return None
-    return {
-        "id": str(sms.pk),
-        "purpose": sms.purpose,
-        "purpose_display": sms.get_purpose_display(),
-        "status": sms.status,
-        "status_display": sms.get_status_display(),
-        "to": sms.to,
-        "provider": sms.provider,
-        "sent_at": sms.sent_at,
-        "created_at": sms.created_at,
-        "error": sms.error,
-    }
-
-
-class _PaymentSmsMixin(serializers.Serializer):
-    sms = serializers.SerializerMethodField()
-
-    def get_sms(self, obj):
-        return sms_summary("finance.Payment", obj.pk)
-
-
-class PaymentListSerializer(_PaymentSmsMixin, serializers.ModelSerializer):
+class PaymentListSerializer(serializers.ModelSerializer):
     invoice_reference = serializers.CharField(
         source="invoice.reference_number", read_only=True,
     )
@@ -51,11 +24,10 @@ class PaymentListSerializer(_PaymentSmsMixin, serializers.ModelSerializer):
             "reference_number",
             "received_at",
             "confirmed_at", "receipt_number",
-            "sms",
         ]
 
 
-class PaymentDetailSerializer(_PaymentSmsMixin, serializers.ModelSerializer):
+class PaymentDetailSerializer(serializers.ModelSerializer):
     invoice_reference = serializers.CharField(
         source="invoice.reference_number", read_only=True,
     )
@@ -82,7 +54,7 @@ class PaymentDetailSerializer(_PaymentSmsMixin, serializers.ModelSerializer):
             "recorded_by", "recorded_by_name",
             "confirmed_by", "confirmed_by_name", "confirmed_at",
             "receipt_number", "is_confirmed",
-            "notes", "sms",
+            "notes",
             "created_at", "updated_at",
         ]
         read_only_fields = [

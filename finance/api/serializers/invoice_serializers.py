@@ -40,12 +40,6 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
         max_digits=14, decimal_places=2, read_only=True,
     )
     client_phone = serializers.CharField(source="client.phone_number", read_only=True)
-    sms = serializers.SerializerMethodField()
-
-    def get_sms(self, obj):
-        from finance.api.serializers.payment_serializers import sms_summary
-
-        return sms_summary("finance.Invoice", obj.pk)
 
     class Meta:
         model = Invoice
@@ -61,7 +55,7 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
             "due_at", "paid_at",
             "cancelled_at", "cancelled_by", "cancelled_by_name", "cancelled_reason",
             "outstanding_balance", "confirmed_paid_total",
-            "client_phone", "sms",
+            "client_phone",
             "created_at", "updated_at",
         ]
         read_only_fields = [

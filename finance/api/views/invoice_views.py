@@ -17,7 +17,6 @@ from finance.api.filters import InvoiceFilter
 from finance.api.permissions import (
     CanRecordFinance,
     CanRecordInvoices,
-    CanSendClientSms,
     CanViewInvoices,
 )
 from finance.constants import InvoiceStatus
@@ -62,8 +61,6 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
     def get_permissions(self):
         if self.action in {"issue", "reminders"}:
             return [CanRecordInvoices()]
-        if self.action == "send_sms":
-            return [CanSendClientSms()]
         if self.action == "cancel":
             return [CanRecordFinance()]
         return [CanViewInvoices()]
@@ -115,24 +112,6 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
             actor=request.user,
             reason=serializer.validated_data["reason"],
         )
-        return Response(InvoiceDetailSerializer(invoice).data)
-    @action(detail=True, methods=["post"])
-    def send_sms(self, request, pk=None):
-        """POST /finance/invoices/{id}/send_sms/ — text the client the
-        invoice, or a reminder of what is still unpaid."""
-        from core.exceptions import BusinessRuleViolation
-        from sms.services import notify_invoice_issued, notify_invoice_reminder
-
-        invoice = self.get_object()
-        if invoice.status in {InvoiceStatus.CANCELLED, InvoiceStatus.PAID, InvoiceStatus.DRAFT}:
-            raise BusinessRuleViolation(
-                message=f"A {invoice.get_status_display().lower()} invoice is not sent to the client.",
-                code="FINANCE_INVOICE_NOT_SENDABLE",
-            )
-        if invoice.confirmed_paid_total > 0:
-            notify_invoice_reminder(invoice, actor=request.user)
-        else:
-            notify_invoice_issued(invoice, actor=request.user)
         return Response(InvoiceDetailSerializer(invoice).data)
 
     @action(detail=False, methods=["get"])
