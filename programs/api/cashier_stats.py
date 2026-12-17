@@ -4,9 +4,10 @@ from datetime import timedelta
 from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from core.permissions import Capability
 
 
 def _alive(qs):
@@ -16,7 +17,7 @@ def _alive(qs):
 
 
 class CashierStatsView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [Capability("enrollment.view")]
 
     def get(self, request):
         from finance.models import Invoice, Payment, PurchaseOrder, PurchaseOrderStatus

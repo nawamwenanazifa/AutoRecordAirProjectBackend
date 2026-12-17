@@ -11,7 +11,6 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from django.db.models import Sum, Count
@@ -124,7 +123,9 @@ class DashboardStatsView(APIView):
     - Pending approvals count
     - Daily revenue for the last 7 days
     """
-    permission_classes = [IsAuthenticated]
+    # Station-wide numbers: management only. Role dashboards use
+    # /reports/dashboard/, which is cut to each user's capabilities.
+    permission_classes = [CanViewOperationalReports]
 
     def get(self, request):
         # 1. Approval Counts
@@ -171,7 +172,9 @@ class DashboardAnalyticsView(APIView):
     - Production queue stats
     - Detailed pending approvals (with comments)
     """
-    permission_classes = [IsAuthenticated]
+    # Station-wide numbers: management only. Role dashboards use
+    # /reports/dashboard/, which is cut to each user's capabilities.
+    permission_classes = [CanViewOperationalReports]
 
     def get(self, request):
         try:
