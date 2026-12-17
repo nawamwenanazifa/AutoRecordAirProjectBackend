@@ -139,6 +139,13 @@ AUTH_PASSWORD_VALIDATORS = [
 
 AUTH_USER_MODEL = "accounts.User"
 
+# Account lockout: this many wrong passwords for one username within the
+# window locks that username for the same number of minutes.
+LOGIN_LOCKOUT_THRESHOLD = env.int("LOGIN_LOCKOUT_THRESHOLD", default=5)
+LOGIN_LOCKOUT_MINUTES = env.int("LOGIN_LOCKOUT_MINUTES", default=15)
+# Emailed password-reset links expire after this many seconds.
+PASSWORD_RESET_TIMEOUT = env.int("PASSWORD_RESET_TIMEOUT", default=3600)
+
 # Employees without system access cannot sign in (accounts.auth).
 AUTHENTICATION_BACKENDS = ["accounts.auth.SystemUserBackend"]
 

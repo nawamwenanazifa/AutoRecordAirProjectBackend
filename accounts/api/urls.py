@@ -15,7 +15,14 @@ from accounts.api.views import (
     RoleViewSet,
     UserViewSet,
 )
-from accounts.api.views.auth_views import LoginView, LogoutView, RefreshView
+from accounts.api.views.auth_views import (
+    LoginView,
+    LogoutView,
+    PasswordChangeView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
+    RefreshView,
+)
 from accounts.api.views.permission_views import UserPermissionViewSet
 
 # SimpleRouter: no browsable API root listing every endpoint.
@@ -32,6 +39,9 @@ urlpatterns = [
     # POST {"refresh": "..."} — revokes the refresh token on sign-out.
     path("auth/logout/", LogoutView.as_view(), name="token-blacklist"),
     path("auth/me/", MeView.as_view(), name="me"),
+    path("auth/password/reset/", PasswordResetRequestView.as_view(), name="password-reset"),
+    path("auth/password/reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
+    path("auth/password/change/", PasswordChangeView.as_view(), name="password-change"),
     
     # Granular Permissions
     path("permissions/", UserPermissionViewSet.as_view({"get": "list"})),
