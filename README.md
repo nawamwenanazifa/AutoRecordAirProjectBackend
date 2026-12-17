@@ -37,7 +37,8 @@ dependency vulnerability scan (`.github/workflows/ci.yml`).
 The simplest route is Docker: `docker-compose.yml` runs PostgreSQL, this
 API and the web app (Caddy, with automatic HTTPS) on one server. Step by
 step: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Backups and restore:
-[docs/BACKUPS.md](docs/BACKUPS.md).
+[docs/BACKUPS.md](docs/BACKUPS.md). Personal data, retention and the
+Data Protection and Privacy Act: [docs/DATA_PROTECTION.md](docs/DATA_PROTECTION.md).
 
 Production settings (`autorecords_air_project.settings.production`)
 refuse to start without `SECRET_KEY`, `ALLOWED_HOSTS`, `DATABASE_URL`

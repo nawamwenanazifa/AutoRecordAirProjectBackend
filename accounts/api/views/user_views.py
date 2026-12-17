@@ -31,6 +31,25 @@ class MeView(generics.RetrieveUpdateAPIView):
         return self.request.user
 
 
+def personal_data_response(user, actor):
+    from accounts.services.personal_data import export_personal_data
+
+    doc = export_personal_data(user=user, actor=actor)
+    response = Response(doc)
+    response["Content-Disposition"] = f'attachment; filename="personal-data-{user.pk}.json"'
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+class MyPersonalDataView(generics.GenericAPIView):
+    """GET — a copy of everything the system holds about you."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        return personal_data_response(request.user, request.user)
+
+
 class UserViewSet(viewsets.ModelViewSet):
     """Employees (spec section 2.D) and their system access.
 
@@ -108,6 +127,12 @@ class UserViewSet(viewsets.ModelViewSet):
         s.is_valid(raise_exception=True)
         reset_user_password(user=user, actor=request.user, password=s.validated_data["password"])
         return self._respond(user)
+
+    @action(detail=True, methods=["get"], url_path="personal-data", permission_classes=[CanGrantAccess])
+    def personal_data(self, request, pk=None):
+        """Everything held about this person, as a JSON download, for a
+        data-subject access request (Data Protection and Privacy Act s.24)."""
+        return personal_data_response(self.get_object(), request.user)
 
     @action(detail=True, methods=["post"], url_path="reset-2fa", permission_classes=[CanGrantAccess])
     def reset_two_factor(self, request, pk=None):

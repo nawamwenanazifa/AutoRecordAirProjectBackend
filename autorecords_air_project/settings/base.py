@@ -180,6 +180,9 @@ FILE_LINK_MAX_AGE = env.int("FILE_LINK_MAX_AGE", default=600)
 # Backups (python manage.py backup / verify_backup; docs/BACKUPS.md).
 BACKUP_DIR = Path(env("BACKUP_DIR", default=str(BASE_DIR / "var" / "backups")))
 BACKUP_KEEP = env.int("BACKUP_KEEP", default=14)
+# Retention (python manage.py apply_retention; docs/DATA_PROTECTION.md).
+ACTIVITY_LOG_RETENTION_DAYS = env.int("ACTIVITY_LOG_RETENTION_DAYS", default=365)
+NOTIFICATION_RETENTION_DAYS = env.int("NOTIFICATION_RETENTION_DAYS", default=180)
 # Requests above this are refused before they reach a view.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 
