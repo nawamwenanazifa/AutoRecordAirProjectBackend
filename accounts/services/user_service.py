@@ -285,6 +285,9 @@ def reset_user_password(*, user, actor, password):
     user.set_password(password)
     user.save(update_fields=["password"])
     revoked = revoke_all_sessions(user)
+    from accounts.services.sign_in_security import clear_sign_in_failures
+
+    clear_sign_in_failures(user.username)  # a Director's reset also unlocks
     record_audit_log(
         actor=actor,
         action="user.password_reset",

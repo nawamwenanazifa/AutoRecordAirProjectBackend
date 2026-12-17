@@ -7,6 +7,8 @@ django-filter>=26.2
 drf-spectacular>=0.30,<0.31
 django-environ>=0.14,<0.15
 reportlab>=5.1,<6
+pyotp>=2.9,<3
+segno>=1.6,<2
 
 # Production
 psycopg[binary]>=3.2,<4

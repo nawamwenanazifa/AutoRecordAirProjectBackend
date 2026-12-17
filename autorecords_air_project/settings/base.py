@@ -139,6 +139,19 @@ AUTH_PASSWORD_VALIDATORS = [
 
 AUTH_USER_MODEL = "accounts.User"
 
+# Account lockout: this many wrong passwords for one username within the
+# window locks that username for the same number of minutes.
+LOGIN_LOCKOUT_THRESHOLD = env.int("LOGIN_LOCKOUT_THRESHOLD", default=5)
+LOGIN_LOCKOUT_MINUTES = env.int("LOGIN_LOCKOUT_MINUTES", default=15)
+# Roles that must use two-step sign-in (authenticator app). Superusers
+# always must. Set to an empty value to make it optional for everyone.
+TWO_FACTOR_REQUIRED_ROLES = env.list(
+    "TWO_FACTOR_REQUIRED_ROLES",
+    default=["director", "station_manager", "admin", "finance_manager", "finance", "accountant", "hr_officer"],
+)
+# Emailed password-reset links expire after this many seconds.
+PASSWORD_RESET_TIMEOUT = env.int("PASSWORD_RESET_TIMEOUT", default=3600)
+
 # Employees without system access cannot sign in (accounts.auth).
 AUTHENTICATION_BACKENDS = ["accounts.auth.SystemUserBackend"]
 
@@ -209,6 +222,13 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
+
+# The refresh token travels only in an HttpOnly cookie (accounts/api/
+# token_cookie.py). Secure (HTTPS-only) unless DEBUG; SameSite=Strict
+# assumes the app and the API share a site. If they live on different
+# sites, set REFRESH_COOKIE_SAMESITE=None (HTTPS required).
+REFRESH_COOKIE_NAME = "ara_refresh"
+REFRESH_COOKIE_SAMESITE = env("REFRESH_COOKIE_SAMESITE", default="Strict")
 
 # The Django admin site is an extra way into the data. It is off unless
 # ADMIN_ENABLED is set, and can live at an unguessable path (ADMIN_URL).

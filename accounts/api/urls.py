@@ -15,7 +15,20 @@ from accounts.api.views import (
     RoleViewSet,
     UserViewSet,
 )
-from accounts.api.views.auth_views import LoginView, LogoutView, RefreshView
+from accounts.api.views.auth_views import (
+    LoginView,
+    LogoutView,
+    PasswordChangeView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
+    RefreshView,
+    TwoFactorConfirmView,
+    TwoFactorDisableView,
+    TwoFactorLoginView,
+    TwoFactorRecoveryCodesView,
+    TwoFactorSetupView,
+    TwoFactorStatusView,
+)
 from accounts.api.views.permission_views import UserPermissionViewSet
 
 # SimpleRouter: no browsable API root listing every endpoint.
@@ -28,10 +41,19 @@ router.register("branches", BranchViewSet, basename="branch")
 
 urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="token-obtain-pair"),
+    path("auth/login/2fa/", TwoFactorLoginView.as_view(), name="token-obtain-2fa"),
     path("auth/login/refresh/", RefreshView.as_view(), name="token-refresh"),
     # POST {"refresh": "..."} — revokes the refresh token on sign-out.
     path("auth/logout/", LogoutView.as_view(), name="token-blacklist"),
     path("auth/me/", MeView.as_view(), name="me"),
+    path("auth/password/reset/", PasswordResetRequestView.as_view(), name="password-reset"),
+    path("auth/password/reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
+    path("auth/password/change/", PasswordChangeView.as_view(), name="password-change"),
+    path("auth/2fa/", TwoFactorStatusView.as_view(), name="two-factor-status"),
+    path("auth/2fa/setup/", TwoFactorSetupView.as_view(), name="two-factor-setup"),
+    path("auth/2fa/confirm/", TwoFactorConfirmView.as_view(), name="two-factor-confirm"),
+    path("auth/2fa/recovery-codes/", TwoFactorRecoveryCodesView.as_view(), name="two-factor-recovery-codes"),
+    path("auth/2fa/disable/", TwoFactorDisableView.as_view(), name="two-factor-disable"),
     
     # Granular Permissions
     path("permissions/", UserPermissionViewSet.as_view({"get": "list"})),

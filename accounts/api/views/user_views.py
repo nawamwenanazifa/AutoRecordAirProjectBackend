@@ -109,6 +109,16 @@ class UserViewSet(viewsets.ModelViewSet):
         reset_user_password(user=user, actor=request.user, password=s.validated_data["password"])
         return self._respond(user)
 
+    @action(detail=True, methods=["post"], url_path="reset-2fa", permission_classes=[CanGrantAccess])
+    def reset_two_factor(self, request, pk=None):
+        """Clear a user's two-step sign-in (lost phone). They set it up
+        again at their next sign-in if their role needs it."""
+        from accounts.services.two_factor import reset_for_user
+
+        user = self.get_object()
+        reset_for_user(user=user, actor=request.user)
+        return self._respond(user)
+
     @action(
         detail=False,
         methods=["get"],

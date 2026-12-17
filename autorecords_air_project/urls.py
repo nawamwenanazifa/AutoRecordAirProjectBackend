@@ -2,9 +2,12 @@
 from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
-from dashboard_approvals import DashboardApprovalsView
+from core.views import health
+from reports.api.views.approvals_views import DashboardApprovalsView
 
 urlpatterns = [
+    # Unauthenticated liveness check for uptime monitors and load balancers.
+    path("healthz/", health, name="health"),
     path("api/v1/dashboard/approvals/", DashboardApprovalsView.as_view(), name="dashboard-approvals"),
 
     path("api/v1/", include("accounts.api.urls")),

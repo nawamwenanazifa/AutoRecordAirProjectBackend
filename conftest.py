@@ -33,3 +33,10 @@ def _reset_throttles():
     cache.clear()
     yield
 
+
+
+@pytest.fixture(autouse=True)
+def _two_factor_optional(settings):
+    """Two-step sign-in is tested in tests/test_two_factor.py. Everywhere
+    else, signing in with a password alone is enough."""
+    settings.TWO_FACTOR_REQUIRED_ROLES = []

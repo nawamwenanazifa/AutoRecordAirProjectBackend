@@ -80,7 +80,7 @@ def test_deactivated_user_cannot_sign_in_and_open_sessions_end():
 
     login = _login(staff.username)
     assert login.status_code == 200
-    refresh = login.data["refresh"]
+    refresh = login.cookies["ara_refresh"].value
     access = login.data["access"]
 
     assert _client(director).post(f"/api/v1/users/{staff.pk}/deactivate/").status_code == 200
