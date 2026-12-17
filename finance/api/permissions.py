@@ -29,7 +29,6 @@ CanViewInvoices = Capability("finance.view_invoices")
 CanRecordInvoices = Capability("finance.issue_invoice")
 CanRecordPayment = Capability("finance.record_payment")
 CanRecordCashPayment = Capability("finance.record_cash_payment")
-CanSendClientSms = Capability("finance.send_client_sms")
 CanCreatePurchaseOrder = Capability("finance.create_purchase_order")
 
 
@@ -86,7 +85,6 @@ __all__ = [
     "CanRecordAnyPayment",
     "CanRecordCashPayment",
     "CanRecordPayment",
-    "CanSendClientSms",
     "assert_can_record_method",
     "CanViewFinance",
     "CanViewFinanceReports",
