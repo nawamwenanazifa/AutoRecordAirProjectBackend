@@ -16,7 +16,24 @@ from hr.services.leave_service import (  # noqa: F401
     approve_leave,
     cancel_leave,
     create_leave_request,
+    leave_balances,
+    record_leave,
     reject_leave,
+)
+from hr.services.hr_lists_service import (  # noqa: F401
+    create_employee_type,
+    delete_employee_type,
+    delete_paye_band,
+    save_paye_band,
+    update_employee_type,
+)
+from hr.services.payroll_service import (  # noqa: F401
+    compute_nssf,
+    compute_paye,
+    get_hr_settings,
+    pay_payroll,
+    payroll_sheet,
+    update_hr_settings,
 )
 from hr.services.performance_service import create_review  # noqa: F401
 from hr.services.salary_service import (  # noqa: F401

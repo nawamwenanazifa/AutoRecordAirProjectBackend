@@ -5,6 +5,7 @@ from django.db import models
 from accounts.managers.user_manager import UserManager
 from accounts.models.department_model import Department
 from accounts.models.role_model import Role
+from core.constants.choices import Nationality
 from core.validators.fields import phone_number_validator
 
 
@@ -41,6 +42,17 @@ class User(AbstractUser):
     role = models.ForeignKey(
         Role, related_name="users",
         null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    # HR details: what the employee does and how PAYE applies to them.
+    employee_type = models.ForeignKey(
+        "hr.EmployeeType", related_name="employees",
+        null=True, blank=True, on_delete=models.PROTECT,
+        help_text="Job category from HR > Settings > Employee types.",
+    )
+    job_title = models.CharField(max_length=120, blank=True, default="")
+    nationality = models.CharField(
+        max_length=20, choices=Nationality.choices, default=Nationality.UGANDAN,
+        help_text="Decides which PAYE bands apply.",
     )
     is_active_staff = models.BooleanField(
         default=True,

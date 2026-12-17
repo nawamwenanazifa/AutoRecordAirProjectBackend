@@ -31,7 +31,17 @@ from hr.api.serializers import (
 )
 from hr.models import Leave
 from hr.selectors import list_leaves
-from hr.services import approve_leave, cancel_leave, create_leave_request, reject_leave
+from core.access import user_has_capability
+from core.exceptions import PermissionDenied
+from hr.api.serializers.welfare_serializers import LeaveRecordSerializer
+from hr.services import (
+    approve_leave,
+    cancel_leave,
+    create_leave_request,
+    leave_balances,
+    record_leave,
+    reject_leave,
+)
 
 from hr.api.views.attendance_views import _has_full_hr_visibility
 
@@ -54,10 +64,12 @@ class LeaveViewSet(viewsets.ReadOnlyModelViewSet):
             return LeaveCreateSerializer
         if self.action in {"approve", "reject", "cancel"}:
             return LeaveDecisionActionSerializer
+        if self.action == "record":
+            return LeaveRecordSerializer
         return LeaveDetailSerializer
 
     def get_permissions(self):
-        if self.action in {"approve", "reject"}:
+        if self.action in {"approve", "reject", "record", "balances"}:
             return [CanApproveLeave()]
         return [IsAuthenticated()]
 
@@ -72,7 +84,11 @@ class LeaveViewSet(viewsets.ReadOnlyModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        target_user_id = request.data.get("user", request.user.pk)
+        target_user_id = request.data.get("user") or request.user.pk
+        if str(target_user_id) != str(request.user.pk) and not user_has_capability(
+            request.user, "hr.approve_leave"
+        ):
+            raise PermissionDenied(message="You can only request leave for yourself.")
         target_user = User.objects.get(pk=target_user_id)
 
         leave = create_leave_request(
@@ -120,3 +136,27 @@ class LeaveViewSet(viewsets.ReadOnlyModelViewSet):
             reason=serializer.validated_data.get("reason", ""),
         )
         return Response(LeaveDetailSerializer(leave).data)
+
+    @action(detail=False, methods=["post"])
+    def record(self, request):
+        """POST /hr/leaves/record/ — HR records a leave given to an employee.
+
+        Saved as approved by the caller, with ON_LEAVE attendance.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        leave = record_leave(
+            user=User.objects.get(pk=data["user"]),
+            leave_type=data["leave_type"],
+            start_date=data["start_date"],
+            end_date=data["end_date"],
+            reason=data.get("reason", ""),
+            actor=request.user,
+        )
+        return Response(LeaveDetailSerializer(leave).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["get"])
+    def balances(self, request):
+        """GET /hr/leaves/balances/?year=2026 — annual leave taken and left."""
+        return Response(leave_balances(year=request.query_params.get("year")))

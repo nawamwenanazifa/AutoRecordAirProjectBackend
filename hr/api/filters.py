@@ -15,7 +15,7 @@ from hr.models import Attendance, Leave, PerformanceReview, SalaryStructure
 # =============================================================================
 
 class AttendanceFilter(filters.FilterSet):
-    user = filters.UUIDFilter(field_name="user_id")
+    user = filters.NumberFilter(field_name="user_id")
     status = filters.CharFilter(field_name="status")
     is_late = filters.BooleanFilter(field_name="is_late")
     date_from = filters.DateFilter(field_name="date", lookup_expr="gte")
@@ -31,7 +31,7 @@ class AttendanceFilter(filters.FilterSet):
 # =============================================================================
 
 class LeaveFilter(filters.FilterSet):
-    user = filters.UUIDFilter(field_name="user_id")
+    user = filters.NumberFilter(field_name="user_id")
     status = filters.CharFilter(field_name="status")
     leave_type = filters.CharFilter(field_name="leave_type")
     start = filters.DateFilter(field_name="start_date", lookup_expr="gte")
@@ -53,8 +53,8 @@ class LeaveFilter(filters.FilterSet):
 # =============================================================================
 
 class PerformanceReviewFilter(filters.FilterSet):
-    user = filters.UUIDFilter(field_name="user_id")
-    reviewed_by = filters.UUIDFilter(field_name="reviewed_by_id")
+    user = filters.NumberFilter(field_name="user_id")
+    reviewed_by = filters.NumberFilter(field_name="reviewed_by_id")
     rating = filters.CharFilter(field_name="rating")
     start = filters.DateFilter(field_name="period_end", lookup_expr="gte")
     end = filters.DateFilter(field_name="period_start", lookup_expr="lte")
@@ -69,7 +69,7 @@ class PerformanceReviewFilter(filters.FilterSet):
 # =============================================================================
 
 class SalaryStructureFilter(filters.FilterSet):
-    user = filters.UUIDFilter(field_name="user_id")
+    user = filters.NumberFilter(field_name="user_id")
     is_active = filters.BooleanFilter(field_name="is_active")
 
     class Meta:

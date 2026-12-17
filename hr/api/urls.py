@@ -17,6 +17,12 @@ from hr.api.views import (
     PerformanceReviewViewSet,
     SalaryStructureViewSet,
 )
+from hr.api.views.welfare_views import (
+    EmployeeTypeViewSet,
+    HRSettingsView,
+    PayeBandViewSet,
+    PayrollViewSet,
+)
 
 router = SimpleRouter()
 router.register("attendance", AttendanceViewSet, basename="hr-attendance")
@@ -32,4 +38,11 @@ router.register(
     basename="hr-salary-structure",
 )
 
-urlpatterns = [path("", include(router.urls))]
+router.register("employee-types", EmployeeTypeViewSet, basename="hr-employee-type")
+router.register("paye-bands", PayeBandViewSet, basename="hr-paye-band")
+router.register("payroll", PayrollViewSet, basename="hr-payroll")
+
+urlpatterns = [
+    path("settings/", HRSettingsView.as_view(), name="hr-settings"),
+    path("", include(router.urls)),
+]

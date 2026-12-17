@@ -30,6 +30,10 @@ class HRPermission(models.TextChoices):
     # --- Salary structure (§2.D optional, restricted) ------------------------
     MANAGE_SALARY = "hr.manage_salary", "Create or update salary structures"
     VIEW_SALARY = "hr.view_salary", "View salary data"
+    PAY_SALARIES = "hr.pay_salaries", "Pay salaries and allowances"
+
+    # --- HR settings (employee types, NSSF, PAYE, leave days) ----------------
+    MANAGE_SETTINGS = "hr.manage_settings", "Edit HR settings"
 
 
 __all__ = ["HRPermission"]

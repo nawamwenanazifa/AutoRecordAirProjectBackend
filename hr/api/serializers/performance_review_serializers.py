@@ -51,8 +51,8 @@ class PerformanceReviewDetailSerializer(serializers.ModelSerializer):
 class PerformanceReviewCreateSerializer(serializers.Serializer):
     """Input for create_review service. The service enforces that the
     reviewer is not the reviewed user."""
-    user = serializers.UUIDField()
-    reviewed_by = serializers.UUIDField()
+    user = serializers.IntegerField()
+    reviewed_by = serializers.IntegerField(required=False)
     period_start = serializers.DateField()
     period_end = serializers.DateField()
     rating = serializers.CharField()

@@ -23,6 +23,7 @@ from accounts.api.serializers.department_serializers import DepartmentSerializer
 from accounts.api.serializers.role_serializers import RoleSerializer
 from accounts.models import Company, Department, Role
 from accounts.services import register_staff_member
+from hr.models import EmployeeType
 from core.access import user_has_capability
 from core.constants.roles.protected_roles import PROTECTED_ROLES
 
@@ -51,6 +52,11 @@ class UserSerializer(serializers.ModelSerializer):
         write_only=True, required=False, allow_null=True,
     )
     email = serializers.EmailField(required=False, allow_null=True, allow_blank=True)
+    employee_type_id = serializers.PrimaryKeyRelatedField(
+        source="employee_type", queryset=EmployeeType.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+    employee_type_name = serializers.CharField(source="employee_type.name", read_only=True, default=None)
     login_username = serializers.SerializerMethodField()
     access_granted_by_name = serializers.SerializerMethodField()
 
@@ -60,6 +66,8 @@ class UserSerializer(serializers.ModelSerializer):
             "id", "username", "login_username", "email", "first_name", "last_name",
             "employee_id",
             "phone_number",
+            "employee_type", "employee_type_id", "employee_type_name",
+            "job_title", "nationality",
             "company_id",
             "department", "department_id",
             "role", "role_id",
@@ -71,7 +79,7 @@ class UserSerializer(serializers.ModelSerializer):
         # (staff.activate); sign-in only through /grant-access/,
         # /revoke-access/ and /set-password/ (staff.grant_access).
         read_only_fields = [
-            "id", "username", "date_joined", "is_active", "is_active_staff",
+            "id", "username", "date_joined", "is_active", "is_active_staff", "employee_type",
             "has_system_access", "access_granted_at",
         ]
 

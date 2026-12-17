@@ -129,7 +129,7 @@ class SoftDeleteModel(models.Model):
         if hard:
             return super().delete(using=using, keep_parents=keep_parents)
         if self.is_deleted:
-            return 0, {self.__class__.__meta__.label: 0}
+            return 0, {self.__class__._meta.label: 0}
         now = timezone.now()
         self.is_deleted = True
         self.deleted_at = now
@@ -142,7 +142,7 @@ class SoftDeleteModel(models.Model):
             self.updated_at = now
             update_fields.append("updated_at")
         self.save(update_fields=update_fields)
-        return 1, {self.__class__.__meta__.label: 1}
+        return 1, {self.__class__._meta.label: 1}
 
     def restore(self, *, user=None):
         if not self.is_deleted:

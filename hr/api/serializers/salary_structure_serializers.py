@@ -46,7 +46,7 @@ class SalaryStructureDetailSerializer(serializers.ModelSerializer):
 class SalaryStructureCreateSerializer(serializers.Serializer):
     """Input for create_structure service. Creating a new structure
     automatically supersedes the current active one for the same user."""
-    user = serializers.UUIDField()
+    user = serializers.IntegerField()
     gross_monthly = serializers.DecimalField(max_digits=14, decimal_places=2)
     currency = serializers.CharField(required=False, allow_blank=True)
     housing_allowance = serializers.DecimalField(
