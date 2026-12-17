@@ -4,6 +4,13 @@ from messaging.models import InternalMessage, MessageAttachment
 
 
 class MessageAttachmentSerializer(serializers.ModelSerializer):
+    file = serializers.SerializerMethodField()
+
+    def get_file(self, obj):
+        from core.files import signed_file_url
+
+        return signed_file_url(obj.file, self.context.get("request"), filename=obj.filename)
+
     class Meta:
         model = MessageAttachment
         fields = ["id", "file", "filename", "created_at"]

@@ -52,6 +52,9 @@ def attach_document(*, requisition_id, actor, uploaded_file, description=""):
             code="REQUISITION_DOCUMENT_LOCKED",
         )
 
+    from core.validators.uploads import check_upload
+
+    check_upload(uploaded_file)
     doc = RequisitionDocument.objects.create(
         requisition=req,
         file=uploaded_file,

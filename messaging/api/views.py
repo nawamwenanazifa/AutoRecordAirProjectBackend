@@ -10,8 +10,13 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from core.exceptions import ValidationError
+from core.validators.uploads import check_upload
 from messaging.models import InternalMessage, MessageAttachment
 from messaging.api.serializers import InternalMessageSerializer
+
+
+MAX_ATTACHMENTS = 5
 
 
 class InternalMessageViewSet(viewsets.ModelViewSet):
@@ -51,12 +56,15 @@ class InternalMessageViewSet(viewsets.ModelViewSet):
         """Custom create to handle attachments safely."""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        
+        files = request.FILES.getlist("attachments")
+        if len(files) > MAX_ATTACHMENTS:
+            raise ValidationError(message=f"Attach at most {MAX_ATTACHMENTS} files.", code="TOO_MANY_FILES")
+        for f in files:
+            check_upload(f)  # refuse before anything is saved
+
         # Save the message
         message = serializer.save(sender=request.user)
         
-        # Handle attachments
-        files = request.FILES.getlist('attachments')
         for f in files:
             MessageAttachment.objects.create(
                 message=message,
@@ -80,7 +88,7 @@ class InternalMessageViewSet(viewsets.ModelViewSet):
         if message.sender == user:
             message.sender_deleted = True
             
-        if message.recipient == user or message.department == user.department:
+        if message.recipient == user or (message.department_id and message.department_id == user.department_id):
             message.recipient_deleted = True
             
         message.save()

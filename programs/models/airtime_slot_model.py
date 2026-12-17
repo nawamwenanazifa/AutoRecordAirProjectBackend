@@ -13,6 +13,8 @@ Programs to Finance at the schema level and create a circular import.
 """
 from django.conf import settings
 from django.db import models
+from core.files import RandomUploadPath
+from core.validators.uploads import validate_document_upload
 
 from clients.models import Client
 from core.models import BaseModel
@@ -77,7 +79,7 @@ class AirtimeSlot(BaseModel):
     
     # --- NEW FIELD FOR PROOF OF BROADCAST ---
     completion_proof = models.FileField(
-        upload_to="broadcast_proofs/", null=True, blank=True,
+        upload_to=RandomUploadPath("broadcast_proofs/%Y/%m"), validators=[validate_document_upload], null=True, blank=True,
         help_text="Proof of broadcast (image, audio, or document)."
     )
     # ----------------------------------------

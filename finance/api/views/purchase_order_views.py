@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import transaction
+from core.validators.uploads import check_upload
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -63,6 +64,7 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             for field, value in changes.items():
                 setattr(po, field, value)
             if "supporting_document" in request.FILES:
+                check_upload(request.FILES["supporting_document"])
                 po.supporting_document = request.FILES["supporting_document"]
             po.updated_by = request.user
             po.save()

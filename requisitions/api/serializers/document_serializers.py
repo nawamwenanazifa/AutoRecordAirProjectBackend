@@ -23,11 +23,9 @@ class RequisitionDocumentSerializer(serializers.ModelSerializer):
         ]
 
     def get_file_url(self, obj):
-        if not obj.file:
-            return None
-        request = self.context.get("request")
-        url = obj.file.url
-        return request.build_absolute_uri(url) if request else url
+        from core.files import signed_file_url
+
+        return signed_file_url(obj.file, self.context.get("request"), filename=obj.original_filename)
 
 
 class RequisitionDocumentUploadSerializer(serializers.Serializer):

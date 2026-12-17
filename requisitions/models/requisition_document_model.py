@@ -16,6 +16,8 @@ is what remains on file.
 """
 from django.conf import settings
 from django.db import models
+from core.files import RandomUploadPath
+from core.validators.uploads import validate_document_upload
 
 from core.models import BaseModel
 from requisitions.models.requisition_model import Requisition
@@ -28,7 +30,7 @@ class RequisitionDocument(BaseModel):
         help_text="The requisition this document supports.",
     )
     file = models.FileField(
-        upload_to="requisition_documents/%Y/%m/",
+        upload_to=RandomUploadPath("requisition_documents/%Y/%m"), validators=[validate_document_upload],
         help_text="The uploaded file. Path is date-partitioned.",
     )
     original_filename = models.CharField(
