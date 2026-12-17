@@ -64,10 +64,10 @@ class UserViewSet(viewsets.ModelViewSet):
         if code:
             return [type("EmployeeAccess", (AnyOf,), {"permission_classes": (CanManageStaff, Capability(code))})()]
         return super().get_permissions()
-    search_fields = ["first_name", "last_name", "username", "employee_id", "email"]
+    search_fields = ["first_name", "last_name", "username", "employee_id", "email", "phone_number", "job_title"]
 
     def get_queryset(self):
-        return list_staff().select_related("access_granted_by")
+        return list_staff().select_related("access_granted_by", "employee_type")
 
     def destroy(self, request, *args, **kwargs):
         # Employees are never deleted (their records hang off them);

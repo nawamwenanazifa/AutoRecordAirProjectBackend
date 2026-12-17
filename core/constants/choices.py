@@ -27,4 +27,11 @@ class PaymentMethod(models.TextChoices):
     CHEQUE = "cheque", "Cheque"
 
 
-__all__ = ["ApprovalStatus", "Frequency", "PaymentMethod"]
+class Nationality(models.TextChoices):
+    """Tax residency for PAYE: Uganda Revenue Authority bands differ for
+    residents and non-residents. Kept on the employee record."""
+    UGANDAN = "ugandan", "Ugandan"
+    NON_UGANDAN = "non_ugandan", "Non-Ugandan"
+
+
+__all__ = ["ApprovalStatus", "Frequency", "Nationality", "PaymentMethod"]

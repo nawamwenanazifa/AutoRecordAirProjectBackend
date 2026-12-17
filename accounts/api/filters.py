@@ -10,7 +10,7 @@ class UserFilterSet(django_filters.FilterSet):
 
     class Meta:
         model = User
-        fields = ["department", "is_active_staff", "is_active", "has_system_access"]
+        fields = ["department", "employee_type", "nationality", "is_active_staff", "is_active", "has_system_access"]
 
     def filter_role(self, queryset, name, value):
         if str(value).isdigit():

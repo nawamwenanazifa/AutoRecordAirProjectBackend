@@ -26,9 +26,13 @@ class LeaveListSerializer(serializers.ModelSerializer):
             "id", "user", "user_name",
             "leave_type", "leave_type_display",
             "start_date", "end_date", "duration_days",
+            "reason",
             "status", "status_display",
+            "decided_by_name",
             "created_at",
         ]
+
+    decided_by_name = serializers.CharField(source="decided_by.get_full_name", read_only=True, default=None)
 
 
 class LeaveDetailSerializer(serializers.ModelSerializer):

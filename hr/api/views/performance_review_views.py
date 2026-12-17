@@ -63,7 +63,7 @@ class PerformanceReviewViewSet(viewsets.ReadOnlyModelViewSet):
         data = serializer.validated_data
 
         reviewed_user = User.objects.get(pk=data["user"])
-        reviewer = User.objects.get(pk=data["reviewed_by"])
+        reviewer = User.objects.get(pk=data.get("reviewed_by") or request.user.pk)
 
         review = create_review(
             user=reviewed_user,

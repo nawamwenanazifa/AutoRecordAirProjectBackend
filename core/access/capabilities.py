@@ -167,6 +167,10 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("hr.create_performance_review", "HR", "Create performance reviews", HR_DESK),
     _c("hr.manage_salary", "HR", "Create or change salary structures", [HR_OFFICER, DIRECTOR, ADMIN]),
     _c("hr.view_salary", "HR", "View salary data", [HR_OFFICER, DIRECTOR, ADMIN, FINANCE_MANAGER]),
+    _c("hr.pay_salaries", "HR", "Pay salaries and allowances", [HR_OFFICER, DIRECTOR, ADMIN, ACCOUNTANT],
+       "Each payment is booked as a Salaries expense in Finance. Nobody can be paid twice for one month."),
+    _c("hr.manage_settings", "HR", "Edit employee types, NSSF, PAYE bands and official leave days",
+       [HR_OFFICER, DIRECTOR, ADMIN]),
 
     # --- Staff accounts and system settings -----------------------------------
     _c("staff.grant_access", "System",

@@ -264,9 +264,70 @@ def cancel_leave(*, leave_id, actor, reason=""):
     return leave
 
 
+@transaction.atomic
+def record_leave(*, user, leave_type, start_date, end_date, reason, actor):
+    """HR records a leave an employee has been given (e.g. one agreed on
+    paper, or for an employee without a login). It is saved as APPROVED
+    by the actor straight away and writes ON_LEAVE attendance.
+
+    The no-self-approval rule still applies: HR cannot record their own
+    leave this way; they request it like everyone else.
+    """
+    if user.pk == actor.pk:
+        raise CannotReviewSelf(
+            message="You cannot record your own leave. Request it so someone else approves it.",
+        )
+    leave = create_leave_request(
+        user=user, leave_type=leave_type, start_date=start_date,
+        end_date=end_date, reason=reason or "Recorded by HR", actor=actor,
+    )
+    return approve_leave(leave_id=leave.pk, actor=actor, decision_reason="Recorded by HR")
+
+
+def leave_balances(*, year=None):
+    """Annual leave taken and left this year for every active employee,
+    against HRSettings.official_leave_days. Only APPROVED annual leave
+    counts, and only the days that fall inside ``year``."""
+    from datetime import date
+
+    from django.contrib.auth import get_user_model
+
+    from hr.constants import LeaveType
+    from hr.services.payroll_service import get_hr_settings
+
+    year = int(year or timezone.localdate().year)
+    first, last = date(year, 1, 1), date(year, 12, 31)
+    entitlement = get_hr_settings().official_leave_days
+
+    taken = {}
+    for leave in Leave.objects.approved().filter(
+        leave_type=LeaveType.ANNUAL, start_date__lte=last, end_date__gte=first,
+    ):
+        start, end = max(leave.start_date, first), min(leave.end_date, last)
+        taken[leave.user_id] = taken.get(leave.user_id, 0) + (end - start).days + 1
+
+    User = get_user_model()
+    rows = []
+    for emp in User.objects.filter(is_active_staff=True).select_related("employee_type").order_by(
+        "last_name", "first_name",
+    ):
+        used = taken.get(emp.pk, 0)
+        rows.append({
+            "employee": str(emp.pk),
+            "full_name": emp.get_full_name() or emp.username,
+            "employee_type_name": emp.employee_type.name if emp.employee_type_id else "",
+            "entitled": entitlement,
+            "taken": used,
+            "remaining": entitlement - used,
+        })
+    return {"year": year, "official_leave_days": entitlement, "rows": rows}
+
+
 __all__ = [
     "approve_leave",
     "cancel_leave",
     "create_leave_request",
+    "leave_balances",
+    "record_leave",
     "reject_leave",
 ]

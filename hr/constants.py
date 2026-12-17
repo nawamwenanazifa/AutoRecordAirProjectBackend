@@ -73,8 +73,20 @@ class PerformanceRating(models.TextChoices):
     OUTSTANDING = "outstanding", "Outstanding"
 
 
+# =============================================================================
+# PAYROLL (employee welfare)
+# =============================================================================
+
+class PayType(models.TextChoices):
+    """What a payroll run pays: the reference workflow's three buttons."""
+    ALL = "all", "Salaries and allowances"
+    SALARIES = "salaries", "Salaries only"
+    ALLOWANCES = "allowances", "Allowances only"
+
+
 __all__ = [
     "AttendanceStatus",
+    "PayType",
     "LeaveStatus",
     "LeaveType",
     "PerformanceRating",

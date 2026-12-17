@@ -33,12 +33,18 @@ CanCreatePerformanceReview = Capability(HRPermission.CREATE_PERFORMANCE_REVIEW.v
 # --- Salary ----------------------------------------------------------------
 CanManageSalary = Capability(HRPermission.MANAGE_SALARY.value)
 CanViewSalary = Capability(HRPermission.VIEW_SALARY.value)
+CanPaySalaries = Capability(HRPermission.PAY_SALARIES.value)
+
+# --- Settings --------------------------------------------------------------
+CanManageHRSettings = Capability(HRPermission.MANAGE_SETTINGS.value)
 
 
 __all__ = [
     "CanApproveLeave",
     "CanCreatePerformanceReview",
+    "CanManageHRSettings",
     "CanManageSalary",
+    "CanPaySalaries",
     "CanRecordAttendance",
     "CanViewAttendance",
     "CanRegisterStaff",
