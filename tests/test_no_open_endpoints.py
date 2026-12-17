@@ -16,6 +16,7 @@ pytestmark = pytest.mark.django_db
 PUBLIC = {
     "/api/v1/auth/login/", "/api/v1/auth/login/refresh/", "/api/v1/auth/logout/",
     "/api/v1/auth/password/reset/", "/api/v1/auth/password/reset/confirm/",
+    "/api/v1/auth/login/2fa/",
 }
 SAMPLE_ID = "00000000-0000-0000-0000-000000000001"
 

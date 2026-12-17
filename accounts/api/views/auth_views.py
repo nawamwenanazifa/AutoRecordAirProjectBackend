@@ -8,7 +8,9 @@ under the looser "token" scope (the app refreshes in the background).
 from django.contrib.auth import get_user_model
 from rest_framework import exceptions
 from rest_framework.throttling import ScopedRateThrottle
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenObtainSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
+from django.contrib.auth.models import update_last_login
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -24,6 +26,7 @@ from accounts.services.sign_in_security import (
     record_failed_sign_in,
     request_password_reset,
 )
+from accounts.services import two_factor
 from core.exceptions import AuthenticationError
 
 User = get_user_model()
@@ -48,7 +51,9 @@ class LoginSerializer(TokenObtainPairSerializer):
         if minutes:
             raise _locked_error(minutes)
         try:
-            data = super().validate(attrs)
+            # Password check only; tokens are issued below, or after the
+            # second step when two-step sign-in is on.
+            TokenObtainSerializer.validate(self, attrs)
         except exceptions.AuthenticationFailed:
             # Say why only when the password was right, so the message
             # tells nobody which usernames exist.
@@ -59,7 +64,49 @@ class LoginSerializer(TokenObtainPairSerializer):
                 raise _locked_error(lockout_minutes_left(username))
             raise AuthenticationError(message="Incorrect username or password.", code="INVALID_CREDENTIALS")
         clear_sign_in_failures(username)
-        return data
+        if two_factor.two_factor_enabled(self.user):
+            return {"two_factor_required": True, "challenge": two_factor.make_challenge(self.user)}
+        return issue_tokens(self.user)
+
+
+def issue_tokens(user):
+    refresh = RefreshToken.for_user(user)
+    if jwt_settings.UPDATE_LAST_LOGIN:
+        update_last_login(None, user)
+    return {"refresh": str(refresh), "access": str(refresh.access_token)}
+
+
+class TwoFactorLoginSerializer(serializers.Serializer):
+    challenge = serializers.CharField(max_length=512)
+    code = serializers.CharField(max_length=32)
+
+
+class TwoFactorLoginView(APIView):
+    """Second sign-in step: the code from the authenticator app (or a
+    recovery code) for the challenge the password step returned."""
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
+
+    def post(self, request):
+        s = TwoFactorLoginSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = two_factor.user_from_challenge(s.validated_data["challenge"])
+        if user is None:
+            raise AuthenticationError(
+                message="This sign-in has expired. Enter your username and password again.",
+                code="TWO_FACTOR_CHALLENGE_EXPIRED",
+            )
+        minutes = lockout_minutes_left(user.username)
+        if minutes:
+            raise _locked_error(minutes)
+        if not two_factor.verify_code(user, s.validated_data["code"]):
+            if record_failed_sign_in(user.username):
+                raise _locked_error(lockout_minutes_left(user.username))
+            raise AuthenticationError(message="That code is not right. Try the newest code.", code="TWO_FACTOR_CODE_WRONG")
+        clear_sign_in_failures(user.username)
+        return Response(issue_tokens(user), status=status.HTTP_200_OK)
 
 
 class _AuthThrottled:
@@ -142,8 +189,68 @@ class PasswordChangeView(_AuthThrottled, APIView):
         s = PasswordChangeSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         user = change_own_password(user=request.user, **s.validated_data)
-        refresh = RefreshToken.for_user(user)
-        return Response(
-            {"detail": "Password changed.", "refresh": str(refresh), "access": str(refresh.access_token)},
-            status=status.HTTP_200_OK,
-        )
+        return Response({"detail": "Password changed.", **issue_tokens(user)}, status=status.HTTP_200_OK)
+
+
+# --------------------------------------------------------- two-step sign-in
+
+class _CodeSerializer(serializers.Serializer):
+    code = serializers.CharField(max_length=32)
+
+
+class _DisableSerializer(_CodeSerializer):
+    password = serializers.CharField(max_length=128, trim_whitespace=False)
+
+
+class TwoFactorStatusView(APIView):
+    """GET — is two-step sign-in on, must this user have it, codes left."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        u = request.user
+        return Response({
+            "enabled": two_factor.two_factor_enabled(u),
+            "required": two_factor.two_factor_required(u),
+            "recovery_codes_left": two_factor.recovery_codes_left(u),
+        })
+
+
+class TwoFactorSetupView(_AuthThrottled, APIView):
+    """POST — start set-up: a new secret, its otpauth link and a QR code."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        return Response(two_factor.start_setup(request.user), status=status.HTTP_200_OK)
+
+
+class TwoFactorConfirmView(_AuthThrottled, APIView):
+    """POST {code} — finish set-up. Returns recovery codes (shown once)
+    and fresh tokens; every other session is signed out."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        s = _CodeSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        codes = two_factor.confirm_setup(request.user, s.validated_data["code"])
+        return Response({"recovery_codes": codes, **issue_tokens(request.user)}, status=status.HTTP_200_OK)
+
+
+class TwoFactorRecoveryCodesView(_AuthThrottled, APIView):
+    """POST {code} — replace all recovery codes with new ones."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        s = _CodeSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        return Response({"recovery_codes": two_factor.regenerate_recovery_codes(request.user, s.validated_data["code"])})
+
+
+class TwoFactorDisableView(_AuthThrottled, APIView):
+    """POST {password, code} — turn it off, if your role allows."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        s = _DisableSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        two_factor.disable_own(request.user, **s.validated_data)
+        return Response({"detail": "Two-step sign-in is off."})

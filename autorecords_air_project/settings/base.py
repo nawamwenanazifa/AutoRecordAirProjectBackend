@@ -143,6 +143,12 @@ AUTH_USER_MODEL = "accounts.User"
 # window locks that username for the same number of minutes.
 LOGIN_LOCKOUT_THRESHOLD = env.int("LOGIN_LOCKOUT_THRESHOLD", default=5)
 LOGIN_LOCKOUT_MINUTES = env.int("LOGIN_LOCKOUT_MINUTES", default=15)
+# Roles that must use two-step sign-in (authenticator app). Superusers
+# always must. Set to an empty value to make it optional for everyone.
+TWO_FACTOR_REQUIRED_ROLES = env.list(
+    "TWO_FACTOR_REQUIRED_ROLES",
+    default=["director", "station_manager", "admin", "finance_manager", "finance", "accountant", "hr_officer"],
+)
 # Emailed password-reset links expire after this many seconds.
 PASSWORD_RESET_TIMEOUT = env.int("PASSWORD_RESET_TIMEOUT", default=3600)
 

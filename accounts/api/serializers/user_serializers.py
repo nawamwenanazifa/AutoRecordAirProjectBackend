@@ -161,6 +161,10 @@ class MeSerializer(serializers.ModelSerializer):
     # Capability codes this user has (core/access), after Settings overrides.
     # The frontend shows and hides actions from this list.
     permissions = serializers.SerializerMethodField()
+    # Two-step sign-in: is it on, and must this user have it. When
+    # required and not on, the app shows only the set-up screen.
+    two_factor_enabled = serializers.SerializerMethodField()
+    two_factor_required = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -170,6 +174,7 @@ class MeSerializer(serializers.ModelSerializer):
             "department", "role",
             "is_active", "is_active_staff", "has_system_access",
             "date_joined", "role_slugs", "permissions",
+            "two_factor_enabled", "two_factor_required",
         ]
         read_only_fields = [
             "id", "username", "employee_id", "department", "role",
@@ -182,3 +187,13 @@ class MeSerializer(serializers.ModelSerializer):
 
     def get_permissions(self, obj):
         return sorted(obj.compiled_permissions)
+
+    def get_two_factor_enabled(self, obj):
+        from accounts.services.two_factor import two_factor_enabled
+
+        return two_factor_enabled(obj)
+
+    def get_two_factor_required(self, obj):
+        from accounts.services.two_factor import two_factor_required
+
+        return two_factor_required(obj)
