@@ -1,5 +1,7 @@
 from django.conf import settings
 from django.db import models, transaction
+from core.files import RandomUploadPath
+from core.validators.uploads import validate_document_upload
 from decimal import Decimal
 from core.models import BaseModel
 
@@ -55,7 +57,7 @@ class PurchaseOrder(BaseModel):
     
     # Document upload
     supporting_document = models.FileField(
-        upload_to="purchase_orders/", null=True, blank=True
+        upload_to=RandomUploadPath("purchase_orders/%Y/%m"), validators=[validate_document_upload], null=True, blank=True
     )
     
     class Meta:

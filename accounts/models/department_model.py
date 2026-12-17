@@ -8,6 +8,8 @@ Models for organizational structure:
 - Branch:     A physical location or station under a company.
 """
 from django.db import models
+from core.files import RandomUploadPath
+from core.validators.uploads import validate_image_upload
 
 from core.models import BaseModel
 
@@ -46,7 +48,7 @@ class Company(BaseModel):
     name = models.CharField(max_length=150, unique=True)
     code = models.CharField(max_length=20, unique=True)
     # Note: ImageField requires the 'Pillow' package to be installed.
-    logo = models.ImageField(upload_to="company_logos/", null=True, blank=True)
+    logo = models.ImageField(upload_to=RandomUploadPath("company_logos"), validators=[validate_image_upload], null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta(BaseModel.Meta):

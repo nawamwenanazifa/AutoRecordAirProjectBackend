@@ -1,4 +1,6 @@
 from django.db import models
+from core.files import RandomUploadPath
+from core.validators.uploads import validate_document_upload
 from core.models import BaseModel
 
 class InternalMessage(BaseModel):
@@ -33,7 +35,7 @@ class MessageAttachment(BaseModel):
     message = models.ForeignKey(
         InternalMessage, on_delete=models.CASCADE, related_name="attachments"
     )
-    file = models.FileField(upload_to="internal_attachments/")
+    file = models.FileField(upload_to=RandomUploadPath("internal_attachments/%Y/%m"), validators=[validate_document_upload])
     filename = models.CharField(max_length=255)
 
     def __str__(self):

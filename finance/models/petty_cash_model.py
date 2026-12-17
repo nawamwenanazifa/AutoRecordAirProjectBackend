@@ -1,5 +1,7 @@
 from django.conf import settings
 from django.db import models
+from core.files import RandomUploadPath
+from core.validators.uploads import validate_document_upload
 from core.models import BaseModel
 
 class PettyCashFund(BaseModel):
@@ -23,7 +25,7 @@ class PettyCashTransaction(BaseModel):
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     description = models.CharField(max_length=255)
     is_replenishment = models.BooleanField(default=False)
-    receipt = models.FileField(upload_to="petty_cash_receipts/", null=True, blank=True)
+    receipt = models.FileField(upload_to=RandomUploadPath("petty_cash_receipts/%Y/%m"), validators=[validate_document_upload], null=True, blank=True)
 
     class Meta:
         ordering = ["-date", "-created_at"]

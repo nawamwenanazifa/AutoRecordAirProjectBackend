@@ -14,6 +14,7 @@ from datetime import timedelta
 
 from django.db.models import Q
 from django.utils import timezone
+from core.validators.uploads import check_upload
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -136,7 +137,10 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
         )
         
         if "completion_proof" in request.FILES:
-            slot.completion_proof = request.FILES["completion_proof"]
+            proof = request.FILES["completion_proof"]
+            check_upload(proof)
+            slot.completion_proof = proof
             slot.save()
-            
-        return Response(AirtimeSlotDetailSerializer(slot).data)
+
+        return Response(AirtimeSlotDetailSerializer(slot, context={"request": request}).data)
+
