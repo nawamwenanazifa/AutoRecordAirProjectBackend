@@ -69,7 +69,7 @@ def test_setup_gives_ten_recovery_codes_and_audits():
     u = make_user("presenter")
     _, codes, tokens = _enrol(u)
     assert len(codes) == 10 and len(set(codes)) == 10
-    assert tokens["access"] and tokens["refresh"]
+    assert tokens["access"] and "refresh" not in tokens
     assert AuditLog.objects.filter(action="auth.two_factor_enabled", entity_id=str(u.pk)).exists()
 
 

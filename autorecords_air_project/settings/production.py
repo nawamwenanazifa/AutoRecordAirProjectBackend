@@ -76,3 +76,6 @@ LOGGING["root"]["handlers"].append("file")  # noqa: F405
 # Load balancers often probe over plain HTTP; let the health check answer
 # instead of redirecting it to HTTPS.
 SECURE_REDIRECT_EXEMPT = [r"^healthz/$"]
+
+# The refresh-token cookie is HTTPS-only in production.
+REFRESH_COOKIE_SECURE = True

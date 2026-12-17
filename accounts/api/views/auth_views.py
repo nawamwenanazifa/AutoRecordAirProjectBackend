@@ -26,6 +26,7 @@ from accounts.services.sign_in_security import (
     record_failed_sign_in,
     request_password_reset,
 )
+from accounts.api.token_cookie import clear_refresh_cookie, move_refresh_to_cookie, refresh_from_request
 from accounts.services import two_factor
 from core.exceptions import AuthenticationError
 
@@ -106,7 +107,7 @@ class TwoFactorLoginView(APIView):
                 raise _locked_error(lockout_minutes_left(user.username))
             raise AuthenticationError(message="That code is not right. Try the newest code.", code="TWO_FACTOR_CODE_WRONG")
         clear_sign_in_failures(user.username)
-        return Response(issue_tokens(user), status=status.HTTP_200_OK)
+        return move_refresh_to_cookie(Response(issue_tokens(user), status=status.HTTP_200_OK))
 
 
 class _AuthThrottled:
@@ -117,6 +118,10 @@ class _AuthThrottled:
 class LoginView(_AuthThrottled, TokenObtainPairView):
     serializer_class = LoginSerializer
 
+    def finalize_response(self, request, response, *args, **kwargs):
+        move_refresh_to_cookie(response)
+        return super().finalize_response(request, response, *args, **kwargs)
+
 
 class _TokenThrottled:
     throttle_classes = [ScopedRateThrottle]
@@ -124,11 +129,31 @@ class _TokenThrottled:
 
 
 class RefreshView(_TokenThrottled, TokenRefreshView):
-    pass
+    """New access token from the refresh cookie (or a body ``refresh``).
+    Refresh tokens rotate: the cookie is replaced each time."""
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data={"refresh": refresh_from_request(request) or ""})
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            raise AuthenticationError(message="Your session has ended. Sign in again.", code="SESSION_ENDED")
+        return move_refresh_to_cookie(Response(serializer.validated_data, status=status.HTTP_200_OK))
 
 
 class LogoutView(_TokenThrottled, TokenBlacklistView):
-    pass
+    """Revoke the refresh token and drop the cookie. Always succeeds, so
+    signing out never gets stuck on an already-dead session."""
+
+    def post(self, request, *args, **kwargs):
+        token = refresh_from_request(request)
+        if token:
+            serializer = self.get_serializer(data={"refresh": token})
+            try:
+                serializer.is_valid(raise_exception=True)
+            except Exception:  # noqa: BLE001 - already invalid is fine
+                pass
+        return clear_refresh_cookie(Response({}, status=status.HTTP_200_OK))
 
 
 # ------------------------------------------------------------ passwords
@@ -189,7 +214,9 @@ class PasswordChangeView(_AuthThrottled, APIView):
         s = PasswordChangeSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         user = change_own_password(user=request.user, **s.validated_data)
-        return Response({"detail": "Password changed.", **issue_tokens(user)}, status=status.HTTP_200_OK)
+        return move_refresh_to_cookie(
+            Response({"detail": "Password changed.", **issue_tokens(user)}, status=status.HTTP_200_OK)
+        )
 
 
 # --------------------------------------------------------- two-step sign-in
@@ -232,7 +259,9 @@ class TwoFactorConfirmView(_AuthThrottled, APIView):
         s = _CodeSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         codes = two_factor.confirm_setup(request.user, s.validated_data["code"])
-        return Response({"recovery_codes": codes, **issue_tokens(request.user)}, status=status.HTTP_200_OK)
+        return move_refresh_to_cookie(
+            Response({"recovery_codes": codes, **issue_tokens(request.user)}, status=status.HTTP_200_OK)
+        )
 
 
 class TwoFactorRecoveryCodesView(_AuthThrottled, APIView):

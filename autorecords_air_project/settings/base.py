@@ -223,6 +223,13 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+# The refresh token travels only in an HttpOnly cookie (accounts/api/
+# token_cookie.py). Secure (HTTPS-only) unless DEBUG; SameSite=Strict
+# assumes the app and the API share a site. If they live on different
+# sites, set REFRESH_COOKIE_SAMESITE=None (HTTPS required).
+REFRESH_COOKIE_NAME = "ara_refresh"
+REFRESH_COOKIE_SAMESITE = env("REFRESH_COOKIE_SAMESITE", default="Strict")
+
 # The Django admin site is an extra way into the data. It is off unless
 # ADMIN_ENABLED is set, and can live at an unguessable path (ADMIN_URL).
 ADMIN_ENABLED = env.bool("ADMIN_ENABLED", default=False)

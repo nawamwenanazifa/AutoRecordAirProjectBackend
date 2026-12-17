@@ -185,7 +185,8 @@ def test_reset_clears_a_lockout():
 # ----------------------------------------------------- change password
 
 def _signed_in(user):
-    tokens = _login(user.username).json()
+    r = _login(user.username)
+    tokens = {**r.json(), "refresh": r.cookies["ara_refresh"].value}
     c = APIClient()
     c.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
     return c, tokens
@@ -196,11 +197,11 @@ def test_change_own_password():
     c, old = _signed_in(u)
     r = c.post("/api/v1/auth/password/change/",
                {"current_password": PASSWORD, "new_password": NEW_PASSWORD}, format="json")
-    assert r.status_code == 200 and r.json()["access"] and r.json()["refresh"]
+    assert r.status_code == 200 and r.json()["access"] and "refresh" not in r.json()
     # The old refresh token no longer works; the new one does.
     refresh = APIClient().post("/api/v1/auth/login/refresh/", {"refresh": old["refresh"]}, format="json")
     assert refresh.status_code == 401
-    ok = APIClient().post("/api/v1/auth/login/refresh/", {"refresh": r.json()["refresh"]}, format="json")
+    ok = APIClient().post("/api/v1/auth/login/refresh/", {"refresh": r.cookies["ara_refresh"].value}, format="json")
     assert ok.status_code == 200
     assert _login(u.username, NEW_PASSWORD).status_code == 200
     assert AuditLog.objects.filter(action="auth.password_changed", entity_id=str(u.pk)).exists()
