@@ -177,6 +177,9 @@ MEDIA_ROOT = Path(env("MEDIA_ROOT", default=str(BASE_DIR / "media")))
 # Files are never served from MEDIA_URL; see core/files.py.
 MAX_UPLOAD_MB = env.int("MAX_UPLOAD_MB", default=10)
 FILE_LINK_MAX_AGE = env.int("FILE_LINK_MAX_AGE", default=600)
+# Backups (python manage.py backup / verify_backup; docs/BACKUPS.md).
+BACKUP_DIR = Path(env("BACKUP_DIR", default=str(BASE_DIR / "var" / "backups")))
+BACKUP_KEEP = env.int("BACKUP_KEEP", default=14)
 # Requests above this are refused before they reach a view.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 
