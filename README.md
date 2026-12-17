@@ -34,20 +34,14 @@ dependency vulnerability scan (`.github/workflows/ci.yml`).
 
 ## Deploying
 
-Use `DJANGO_SETTINGS_MODULE=autorecords_air_project.settings.production`.
-It refuses to start without `SECRET_KEY`, `ALLOWED_HOSTS`, `DATABASE_URL`
-and an exact `CORS_ALLOWED_ORIGINS`; see `.env.example` for every setting.
+The simplest route is Docker: `docker-compose.yml` runs PostgreSQL, this
+API and the web app (Caddy, with automatic HTTPS) on one server. Step by
+step: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Backups and restore:
+[docs/BACKUPS.md](docs/BACKUPS.md).
 
-```bash
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py collectstatic --noinput
-gunicorn autorecords_air_project.wsgi
-```
-
-Run it behind nginx or a load balancer that terminates HTTPS, and set
-`NUM_PROXIES=1` so sign-in rate limits see real client addresses.
-Set `SENTRY_DSN` to receive error reports.
+Production settings (`autorecords_air_project.settings.production`)
+refuse to start without `SECRET_KEY`, `ALLOWED_HOSTS`, `DATABASE_URL`
+and an exact `CORS_ALLOWED_ORIGINS`; see `.env.example`.
 
 `GET /healthz/` answers `{"status": "ok"}` (or 503 if the database is
 down) without a token: point an uptime monitor at it.
