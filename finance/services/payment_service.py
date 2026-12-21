@@ -27,6 +27,7 @@ from core.services.identifiers import generate_reference_number
 from finance.constants import InvoiceStatus
 from finance.exceptions import (
     CannotConfirmOwnPayment,
+    CannotConfirmPaymentOnOwnInvoice,
     InvoiceAlreadyPaid,
     InvoiceCancelled,
     InvoiceNotFound,
@@ -124,8 +125,12 @@ def record_payment(
     if amount > available:
         raise PaymentExceedsInvoice(
             message=(
-                f"Payment ({amount}) exceeds the outstanding balance "
-                f"({available} after {pending} awaiting confirmation)."
+                f"Only {invoice.currency} {max(available, 0):,.0f} can still be recorded on this invoice: "
+                f"{invoice.currency} {pending:,.0f} of the {invoice.outstanding_balance:,.0f} balance "
+                f"is already recorded and waiting for confirmation."
+                if pending else
+                f"{invoice.currency} {amount:,.0f} is more than the outstanding balance "
+                f"of {invoice.currency} {available:,.0f}."
             ),
         )
 
@@ -178,6 +183,11 @@ def confirm_payment(*, payment_id, actor):
 
     if payment.recorded_by_id == actor.pk:
         raise CannotConfirmOwnPayment()
+
+    # Maker-checker on the invoice too: the person who billed the client
+    # must not also be the one who signs off the money against that bill.
+    if payment.invoice.issued_by_id and payment.invoice.issued_by_id == actor.pk:
+        raise CannotConfirmPaymentOnOwnInvoice()
 
     payment.confirmed_by = actor
     payment.confirmed_at = timezone.now()

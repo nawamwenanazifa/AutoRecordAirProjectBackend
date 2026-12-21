@@ -63,6 +63,15 @@ class CannotConfirmOwnPayment(FinanceException, BusinessRuleViolation):
     code = "FINANCE_CANNOT_CONFIRM_OWN_PAYMENT"
 
 
+class CannotConfirmPaymentOnOwnInvoice(FinanceException, BusinessRuleViolation):
+    """Whoever issued the invoice cannot confirm money paid against it."""
+    message = (
+        "You issued this invoice, so another accountant or the finance manager "
+        "must confirm payments against it."
+    )
+    code = "FINANCE_CANNOT_CONFIRM_OWN_INVOICE"
+
+
 class BudgetAlreadyClosed(FinanceException, BusinessRuleViolation):
     message = "This budget is closed and cannot be modified."
     code = "FINANCE_BUDGET_ALREADY_CLOSED"
@@ -90,6 +99,9 @@ __all__ = [
     "BudgetExceeded",
     "BudgetNotFound",
     "CannotConfirmOwnPayment",
+    "CannotConfirmPaymentOnOwnInvoice",
+    "CashHandoverNotFound",
+    "CashHandoverRefused",
     "ExpenseNotFound",
     "InvalidBudgetPeriod",
     "InvoiceAlreadyInStatus",
@@ -100,3 +112,14 @@ __all__ = [
     "PaymentExceedsInvoice",
     "PaymentNotFound",
 ]
+
+# --- Cash handover ------------------------------------------------------------
+
+class CashHandoverRefused(FinanceException, BusinessRuleViolation):
+    message = "This cash handover cannot be recorded."
+    code = "FINANCE_CASH_HANDOVER_REFUSED"
+
+
+class CashHandoverNotFound(FinanceException, NotFound):
+    message = "No cash handover found with the given ID."
+    code = "FINANCE_CASH_HANDOVER_NOT_FOUND"
