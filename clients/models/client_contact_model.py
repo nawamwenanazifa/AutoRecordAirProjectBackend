@@ -4,15 +4,15 @@ from django.db import models
 
 from clients.models.client_model import Client
 from core.models import BaseModel
-from core.validators.fields import phone_number_validator
+from core.models.contact_fields import ContactEmailField, PhoneNumberField
 
 
 class ClientContact(BaseModel):
     client = models.ForeignKey(Client, related_name="contacts", on_delete=models.CASCADE)
     name = models.CharField(max_length=150)
     title = models.CharField(max_length=100, blank=True)
-    phone_number = models.CharField(max_length=20, blank=True, validators=[phone_number_validator])
-    email = models.EmailField(blank=True)
+    phone_number = PhoneNumberField(blank=True)
+    email = ContactEmailField(blank=True)
     is_primary = models.BooleanField(default=False)
 
     class Meta(BaseModel.Meta):

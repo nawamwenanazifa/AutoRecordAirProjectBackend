@@ -119,6 +119,9 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("finance.approve_refund", "Finance", "Approve a refund", [STATION_MANAGER, FINANCE_MANAGER]),
     _c("finance.authorize_refund", "Finance", "Authorise a refund", DIRECTOR),
     _c("finance.process_refund", "Finance", "Pay out an authorised refund", [ACCOUNTANT, FINANCE, FINANCE_MANAGER]),
+    _c("finance.send_client_messages", "Finance", "Send a payment or invoice SMS and email to a client again",
+       [RECEPTION, FINANCE_DESK, EXECUTIVE],
+       "Clients are messaged automatically the moment a payment is recorded or confirmed and an invoice is issued."),
 
     # --- Programs and airtime (§2.B, §2.E) ---------------------------------
     _c("program.create", "Programs", "Create programs and categories", PROGRAM_AUTHORITIES),
@@ -192,6 +195,8 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("system.manage_departments", "System", "Edit departments, branches and companies", SYSTEM_ADMINS),
     _c("system.manage_permissions", "System", "Change access rights in Settings", SYSTEM_ADMINS,
        "Cannot be taken away from the Director or Admin role, so nobody is locked out."),
+    _c("system.view_outbox", "System", "See every email and SMS the system sent, and send one again",
+       [SYSTEM_ADMINS, FINANCE_MANAGER]),
 )
 
 CAPABILITY_CODES = frozenset(c.code for c in CAPABILITIES)

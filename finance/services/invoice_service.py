@@ -96,6 +96,10 @@ def issue_invoice(
             "reference_number": reference,
         },
     )
+
+    # Tell the client straight away, by SMS and email.
+    from outbox.client_messages import notify_invoice_issued
+    notify_invoice_issued(invoice, actor=actor)
     return invoice
 
 

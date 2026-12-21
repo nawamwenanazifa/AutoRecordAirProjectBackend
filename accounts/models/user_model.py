@@ -6,7 +6,7 @@ from accounts.managers.user_manager import UserManager
 from accounts.models.department_model import Department
 from accounts.models.role_model import Role
 from core.constants.choices import Nationality
-from core.validators.fields import phone_number_validator
+from core.models.contact_fields import ContactEmailField, PhoneNumberField
 
 
 class User(AbstractUser):
@@ -24,9 +24,9 @@ class User(AbstractUser):
     """
 
     # Employees without a login may have no email address.
-    email = models.EmailField(unique=True, null=True, blank=True)
+    email = ContactEmailField(unique=True, null=True, blank=True)
     employee_id = models.CharField(max_length=20, unique=True, null=True, blank=True)
-    phone_number = models.CharField(max_length=20, blank=True, validators=[phone_number_validator])
+    phone_number = PhoneNumberField(blank=True)
     
     company = models.ForeignKey(
         "accounts.Company",

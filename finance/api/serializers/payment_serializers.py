@@ -14,6 +14,12 @@ class PaymentListSerializer(serializers.ModelSerializer):
         source="invoice.client.display_name", read_only=True,
     )
     method_display = serializers.CharField(source="get_method_display", read_only=True)
+    # Filled in by the list view for the whole page in one query.
+    client_messages = serializers.SerializerMethodField()
+
+    def get_client_messages(self, obj):
+        found = self.context.get("client_messages")
+        return found.get(str(obj.pk)) if found is not None else None
 
     class Meta:
         model = Payment
@@ -24,6 +30,7 @@ class PaymentListSerializer(serializers.ModelSerializer):
             "reference_number",
             "received_at",
             "confirmed_at", "receipt_number",
+            "client_messages",
         ]
 
 
@@ -43,6 +50,14 @@ class PaymentDetailSerializer(serializers.ModelSerializer):
     method_display = serializers.CharField(source="get_method_display", read_only=True)
     is_confirmed = serializers.BooleanField(read_only=True)
 
+    # The latest SMS and email the client was sent about this payment.
+    client_messages = serializers.SerializerMethodField()
+
+    def get_client_messages(self, obj):
+        from outbox.api.serializers import client_messages_for
+
+        return client_messages_for("finance.Payment", obj.pk)
+
     class Meta:
         model = Payment
         fields = [
@@ -54,7 +69,7 @@ class PaymentDetailSerializer(serializers.ModelSerializer):
             "recorded_by", "recorded_by_name",
             "confirmed_by", "confirmed_by_name", "confirmed_at",
             "receipt_number", "is_confirmed",
-            "notes",
+            "notes", "client_messages",
             "created_at", "updated_at",
         ]
         read_only_fields = [

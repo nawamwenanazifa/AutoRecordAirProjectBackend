@@ -9,6 +9,8 @@ django-environ>=0.14,<0.15
 reportlab>=5.1,<6
 pyotp>=2.9,<3
 segno>=1.6,<2
+phonenumbers>=9.0,<10
+dnspython>=2.7,<3
 
 # Production
 psycopg[binary]>=3.2,<4

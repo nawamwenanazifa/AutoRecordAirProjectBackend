@@ -12,7 +12,8 @@ from clients.constants import ClientStatus, ClientType
 from clients.managers.client_manager import ClientManager
 from core.models import BaseModel
 from core.services.identifiers import generate_reference_number
-from core.validators.fields import phone_number_validator
+from core.models.contact_fields import ContactEmailField, PhoneNumberField
+from core.validators.contacts import validate_mobile_number
 
 
 class Client(BaseModel):
@@ -44,9 +45,11 @@ class Client(BaseModel):
         help_text="Primary contact at the company.",
     )
 
-    email = models.EmailField(blank=True)
-    phone_number = models.CharField(
-        max_length=20, validators=[phone_number_validator],
+    email = ContactEmailField(blank=True)
+    # Receipts and invoice messages are texted here, so it must be a mobile.
+    phone_number = PhoneNumberField(
+        validators=[validate_mobile_number],
+        help_text="Mobile number for SMS receipts, e.g. +256772123456.",
     )
     address = models.TextField(blank=True)
 
