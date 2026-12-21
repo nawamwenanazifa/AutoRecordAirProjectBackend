@@ -17,6 +17,8 @@ from accounts.services import (
 )
 from rest_framework import viewsets
 
+from core.constants.roles.roles import PRODUCER, PRODUCTION_MANAGER
+
 User = get_user_model()
 
 
@@ -155,6 +157,21 @@ class UserViewSet(viewsets.ModelViewSet):
             is_active=True, is_active_staff=True
         )
         return Response(PresenterOptionSerializer(presenters, many=True).data, status=status.HTTP_200_OK)
+
+    @action(
+        detail=False,
+        methods=["get"],
+        permission_classes=[CanViewPresenterDirectory],
+        serializer_class=PresenterOptionSerializer,
+    )
+    def producers(self, request):
+        """Producers and production managers, for the producer box on a
+        program. Same right as the presenter list: whoever sets up
+        programs needs both."""
+        producers = list_staff().filter(
+            role__name__in=[PRODUCER, PRODUCTION_MANAGER], is_active=True, is_active_staff=True,
+        )
+        return Response(PresenterOptionSerializer(producers, many=True).data, status=status.HTTP_200_OK)
 
     def _set_active(self, request, active):
         user = self.get_object()

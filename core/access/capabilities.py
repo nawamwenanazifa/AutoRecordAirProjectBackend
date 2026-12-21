@@ -190,7 +190,7 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("staff.activate", "System", "Activate or deactivate user accounts", [DIRECTOR, ADMIN],
        "A deactivated user cannot sign in and is signed out everywhere. "
        "Cannot be taken away from the Director or Admin role."),
-    _c("staff.view_presenters", "System", "See the presenter list",
+    _c("staff.view_presenters", "System", "See the presenter and producer lists",
        [DIRECTOR, STATION_MANAGER, PRESENTER, PROGRAMS_DIRECTOR]),
     _c("system.manage_departments", "System", "Edit departments, branches and companies", SYSTEM_ADMINS),
     _c("system.manage_permissions", "System", "Change access rights in Settings", SYSTEM_ADMINS,
