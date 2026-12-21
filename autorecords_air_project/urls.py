@@ -26,6 +26,7 @@ urlpatterns = [
     path("api/v1/messaging/", include("messaging.api.urls")),
     path("api/v1/products/", include("products.api.urls")),
     path("api/v1/logs/", include("logs.api.urls")),
+    path("api/v1/outbox/", include("outbox.api.urls")),
 
 ]
 

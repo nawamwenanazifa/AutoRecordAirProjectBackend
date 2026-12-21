@@ -5,6 +5,7 @@ import re
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 
+# Kept so old migrations still import; new fields use core.validators.contacts.
 phone_number_validator = RegexValidator(
     regex=re.compile(r"^\+?[0-9]{9,15}$"),
     message="Enter a valid phone number, e.g. +256700000000.",

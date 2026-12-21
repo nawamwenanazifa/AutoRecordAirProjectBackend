@@ -22,10 +22,47 @@ STATION_PHONES = env.list("STATION_PHONES", default=["0200907907", "0393216518",
 STATION_EMAILS = env.list("STATION_EMAILS", default=["news@busogaone.com", "admin@busogaone.com"])
 STATION_WEBSITE = env("STATION_WEBSITE", default="www.busogaone.com")
 
-# Notifications (§8): in-app always; email when enabled and the user has an address.
-NOTIFICATIONS_EMAIL_ENABLED = env.bool("NOTIFICATIONS_EMAIL_ENABLED", default=False)
+# Notifications (§8): in-app always; by email and SMS the moment they happen.
+NOTIFICATIONS_EMAIL_ENABLED = env.bool("NOTIFICATIONS_EMAIL_ENABLED", default=True)
+NOTIFICATIONS_SMS_ENABLED = env.bool("NOTIFICATIONS_SMS_ENABLED", default=True)
+# Staff get an SMS for notifications of at least this priority: low, normal, high, urgent.
+NOTIFICATIONS_SMS_MIN_PRIORITY = env("NOTIFICATIONS_SMS_MIN_PRIORITY", default="normal")
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="AutoRecords Air <no-reply@autorecords.local>")
+
+# --- Contact details: only real numbers and addresses are accepted -----------
+# Local numbers (0772 123456) are read as numbers in this country.
+PHONE_DEFAULT_REGION = env("PHONE_DEFAULT_REGION", default="UG")
+# Check that an email's domain exists and receives mail (DNS lookup).
+EMAIL_DOMAIN_CHECK = env.bool("EMAIL_DOMAIN_CHECK", default=True)
+EMAIL_DOMAIN_CHECK_TIMEOUT = env.float("EMAIL_DOMAIN_CHECK_TIMEOUT", default=4)
+# Extra throwaway-mail domains to refuse, on top of the built-in list.
+DISPOSABLE_EMAIL_DOMAINS = env.list("DISPOSABLE_EMAIL_DOMAINS", default=[])
+
+# --- Outgoing email and SMS (outbox app) --------------------------------------
+# Sent straight after the action commits, on a background thread. Failed
+# sends are retried by `python manage.py send_pending_messages`.
+EMAIL_ENABLED = env.bool("EMAIL_ENABLED", default=True)
+OUTBOX_EMAIL_TIMEOUT = env.int("OUTBOX_EMAIL_TIMEOUT", default=20)
+SMS_ENABLED = env.bool("SMS_ENABLED", default=True)
+# Until a provider is set, texts are only written to the server log.
+#   EgoSMS: outbox.sms_backends.egosms.EgoSmsBackend
+#   Twilio: outbox.sms_backends.twilio.TwilioSmsBackend
+SMS_BACKEND = env("SMS_BACKEND", default="outbox.sms_backends.console.ConsoleSmsBackend")
+SMS_STATION_NAME = env("SMS_STATION_NAME", default="Busoga One FM")
+SMS_TIMEOUT_SECONDS = env.float("SMS_TIMEOUT_SECONDS", default=15)
+CLIENT_SMS_ENABLED = env.bool("CLIENT_SMS_ENABLED", default=True)
+CLIENT_EMAIL_ENABLED = env.bool("CLIENT_EMAIL_ENABLED", default=True)
+OUTBOX_SEND_IN_BACKGROUND = env.bool("OUTBOX_SEND_IN_BACKGROUND", default=True)
+OUTBOX_MAX_ATTEMPTS = env.int("OUTBOX_MAX_ATTEMPTS", default=5)
+EGOSMS_USERNAME = env("EGOSMS_USERNAME", default="")
+EGOSMS_PASSWORD = env("EGOSMS_PASSWORD", default="")
+EGOSMS_SENDER_ID = env("EGOSMS_SENDER_ID", default="")
+EGOSMS_API_URL = env("EGOSMS_API_URL", default="")
+TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID", default="")
+TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN", default="")
+TWILIO_FROM = env("TWILIO_FROM", default="")
+TWILIO_MESSAGING_SERVICE_SID = env("TWILIO_MESSAGING_SERVICE_SID", default="")
 
 
 # ============================================================
@@ -77,6 +114,7 @@ LOCAL_APPS = [
     "products.apps.ProductsConfig",
     "logs.apps.LogsConfig",
     "messaging.apps.MessagingConfig",
+    "outbox.apps.OutboxConfig",
 
     # --- Facade applications (reusable domain APIs) -----------------
     "company.apps.CompanyConfig",
@@ -294,5 +332,6 @@ LOGGING = {
         "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "django.db.backends": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "core": {"handlers": ["console"], "level": "DEBUG", "propagate": False},
+        "outbox": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }

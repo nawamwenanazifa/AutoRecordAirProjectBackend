@@ -6,8 +6,10 @@ Payment recording and confirmation (§2.C).
 
 Workflow:
 
-    record_payment   — log money received, unconfirmed
-    confirm_payment  — Finance signs off; generates receipt;
+    record_payment   — log money received, unconfirmed; texts (and emails)
+                       the client proof of payment straight away
+    confirm_payment  — Finance signs off; generates receipt and sends
+                       its number to the client;
                        recalculates invoice status; unlocks airtime
     reject_payment   — Finance refuses; soft-deletes the record
 
@@ -158,6 +160,11 @@ def record_payment(
             "method": method,
         },
     )
+
+    # Proof of payment to the client's registered number (and email),
+    # sent the moment this transaction commits.
+    from outbox.client_messages import notify_payment_received
+    notify_payment_received(payment, actor=actor)
     return payment
 
 
@@ -213,6 +220,9 @@ def confirm_payment(*, payment_id, actor):
             "receipt_number": payment.receipt_number,
         },
     )
+
+    from outbox.client_messages import notify_payment_receipt
+    notify_payment_receipt(payment, actor=actor)
     return payment
 
 

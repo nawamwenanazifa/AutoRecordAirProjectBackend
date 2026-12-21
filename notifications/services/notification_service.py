@@ -1,17 +1,21 @@
 """notifications/services/notification_service.py
 
-Create notifications in-system and, when the recipient has an email
-address and email is configured, by email too (§8, Requisition §7).
-Emails are sent after the surrounding transaction commits, so a rolled
-back action never emails anyone, and a mail failure never breaks it.
+Create notifications in-system and, at the same moment, by email and SMS
+(§8, Requisition §7):
+
+- email, when the recipient has an address (``NOTIFICATIONS_EMAIL_ENABLED``)
+- SMS to the recipient's mobile, for notifications of at least
+  ``NOTIFICATIONS_SMS_MIN_PRIORITY`` (``NOTIFICATIONS_SMS_ENABLED``)
+
+Both go through the outbox: they are sent straight after the surrounding
+transaction commits, so a rolled back action never messages anyone, a
+provider failure never breaks it, and failed sends are retried.
 """
 from __future__ import annotations
 
 import logging
 
 from django.conf import settings
-from django.core.mail import send_mail
-from django.db import transaction
 from django.utils import timezone
 
 from notifications.constants import NotificationCategory, NotificationPriority
@@ -19,29 +23,66 @@ from notifications.models import Notification
 
 logger = logging.getLogger("notifications")
 
+_PRIORITY_ORDER = [
+    NotificationPriority.LOW, NotificationPriority.NORMAL,
+    NotificationPriority.HIGH, NotificationPriority.URGENT,
+]
 
-def _send_email(recipient, title, message, link):
-    if not getattr(settings, "NOTIFICATIONS_EMAIL_ENABLED", False):
-        return
+
+def _rank(priority):
+    try:
+        return _PRIORITY_ORDER.index(priority)
+    except ValueError:
+        return 1
+
+
+def _link_url(link):
+    base = getattr(settings, "FRONTEND_URL", "").rstrip("/")
+    return f"{base}{link}" if base and link else ""
+
+
+def _send_email(notif, recipient):
+    if not getattr(settings, "NOTIFICATIONS_EMAIL_ENABLED", True):
+        return None
     address = getattr(recipient, "email", "")
     if not address:
-        return
-    base = getattr(settings, "FRONTEND_URL", "").rstrip("/")
-    body = message + (f"\n\nOpen: {base}{link}" if base and link else "")
+        return None
+    from outbox.constants import Purpose
+    from outbox.services import queue_email
 
-    def _go():
-        try:
-            send_mail(
-                subject=f"[{settings.STATION_NAME}] {title}",
-                message=body,
-                from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
-                recipient_list=[address],
-                fail_silently=False,
-            )
-        except Exception:  # noqa: BLE001
-            logger.exception("Notification email to %s failed", address)
+    url = _link_url(notif.link)
+    name = recipient.get_full_name() or recipient.username
+    body = f"Hello {name},\n\n{notif.message or notif.title}\n"
+    if url:
+        body += f"\nOpen: {url}\n"
+    body += f"\n{settings.STATION_NAME}\n"
+    return queue_email(
+        address=address, subject=f"[{settings.STATION_NAME}] {notif.title}", body=body,
+        purpose=Purpose.NOTIFICATION, user=recipient,
+        entity="notifications.Notification", entity_id=notif.pk, actor=notif.actor,
+    )
 
-    transaction.on_commit(_go)
+
+def _send_sms(notif, recipient):
+    if not getattr(settings, "NOTIFICATIONS_SMS_ENABLED", True):
+        return None
+    minimum = getattr(settings, "NOTIFICATIONS_SMS_MIN_PRIORITY", NotificationPriority.NORMAL)
+    if _rank(notif.priority) < _rank(minimum):
+        return None
+    phone = getattr(recipient, "phone_number", "")
+    if not phone:
+        return None
+    from outbox.constants import Purpose
+    from outbox.services import queue_sms
+
+    station = getattr(settings, "SMS_STATION_NAME", "") or settings.STATION_NAME
+    text = f"{station}: {notif.title}."
+    if notif.message:
+        text += f" {notif.message}"
+    return queue_sms(
+        phone=phone, body=text[:459], purpose=Purpose.NOTIFICATION, user=recipient,
+        entity="notifications.Notification", entity_id=notif.pk, actor=notif.actor,
+    )
 
 
 def notify_user(
@@ -57,10 +98,18 @@ def notify_user(
     entity_id="",
     extra=None,
     email=True,
+    sms=None,
     body=None,
 ):
+    """Notify one staff member in the app, by email and by SMS.
+
+    ``email=False`` keeps it in the app only. ``sms`` follows ``email``
+    unless given.
+    """
     if body and not message:
         message = body
+    if sms is None:
+        sms = email
     notif = Notification.objects.create(
         recipient=recipient,
         actor=actor if getattr(actor, "is_authenticated", False) else None,
@@ -73,8 +122,12 @@ def notify_user(
         entity_id=str(entity_id) if entity_id else "",
         extra=extra or {},
     )
+    if not getattr(recipient, "is_active", True):
+        return notif
     if email:
-        _send_email(recipient, title, message, link)
+        _send_email(notif, recipient)
+    if sms:
+        _send_sms(notif, recipient)
     return notif
 
 

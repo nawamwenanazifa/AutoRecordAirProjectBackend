@@ -19,6 +19,8 @@ MeSerializer   — the shape returned by /auth/me/. Same as UserSerializer
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
+from core.validators.contacts import normalize_email, validate_email_address
+
 from accounts.api.serializers.department_serializers import DepartmentSerializer
 from accounts.api.serializers.role_serializers import RoleSerializer
 from accounts.models import Company, Department, Role
@@ -51,7 +53,9 @@ class UserSerializer(serializers.ModelSerializer):
         source="company", queryset=Company.objects.all(),
         write_only=True, required=False, allow_null=True,
     )
-    email = serializers.EmailField(required=False, allow_null=True, allow_blank=True)
+    email = serializers.EmailField(
+        required=False, allow_null=True, allow_blank=True, validators=[validate_email_address],
+    )
     employee_type_id = serializers.PrimaryKeyRelatedField(
         source="employee_type", queryset=EmployeeType.objects.all(),
         write_only=True, required=False, allow_null=True,
@@ -91,7 +95,14 @@ class UserSerializer(serializers.ModelSerializer):
         return (by.get_full_name() or by.username) if by else None
 
     def validate_email(self, value):
-        return value or None
+        value = normalize_email(value) or None
+        if value:
+            others = User.objects.filter(email__iexact=value)
+            if self.instance is not None:
+                others = others.exclude(pk=self.instance.pk)
+            if others.exists():
+                raise serializers.ValidationError("Another staff member already uses this email address.")
+        return value
 
     def validate(self, attrs):
         request = self.context.get("request")

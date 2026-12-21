@@ -31,7 +31,7 @@ cd autorecordairprojectbackend
 
 cp .env.docker.example .env
 chmod 600 .env
-nano .env        # DOMAIN, SECRET_KEY, POSTGRES_PASSWORD, EMAIL_*
+nano .env        # DOMAIN, SECRET_KEY, POSTGRES_PASSWORD, EMAIL_*, SMS provider keys
 ```
 
 Generate `SECRET_KEY` and `POSTGRES_PASSWORD` with
@@ -40,7 +40,7 @@ Generate `SECRET_KEY` and `POSTGRES_PASSWORD` with
 
 ```bash
 docker compose up -d --build
-docker compose ps                     # all three should be "Up"; api "healthy"
+docker compose ps                     # all four should be "Up"; api "healthy"
 curl -fsS https://YOUR-DOMAIN/healthz/   # {"status": "ok"}
 ```
 
@@ -52,6 +52,8 @@ docker compose exec api python manage.py createsuperuser
 
 They sign in at `https://YOUR-DOMAIN/` and are asked to set up two-step
 sign-in straight away.
+
+Emails and SMS are set up in `.env` too: see [MESSAGING.md](MESSAGING.md).
 
 ## Updating to a new version
 
@@ -104,4 +106,6 @@ The same parts can run directly on a server: PostgreSQL 16, the API with
 `gunicorn autorecords_air_project.wsgi` (production settings, the
 variables in `.env.example`), and nginx or Caddy serving the frontend's
 `dist/` folder and proxying `/api/` and `/healthz/` to gunicorn over
-HTTPS. Set `NUM_PROXIES=1` when a proxy is in front.
+HTTPS. Set `NUM_PROXIES=1` when a proxy is in front. Add
+`python manage.py send_pending_messages` to cron every minute so failed
+emails and SMS are retried ([MESSAGING.md](MESSAGING.md)).

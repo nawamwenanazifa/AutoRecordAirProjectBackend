@@ -15,6 +15,7 @@ from finance.api.filters import PaymentFilter
 from finance.api.permissions import (
     CanConfirmPayment,
     CanRecordAnyPayment,
+    CanSendClientMessages,
     CanViewFinance,
     CanViewInvoices,
     assert_can_record_method,
@@ -50,12 +51,25 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
         if self.action == "record":
             # Front desk: cash only. Other methods: accountant's desk.
             return [CanRecordAnyPayment()]
+        if self.action == "send_messages":
+            return [CanSendClientMessages()]
         if self.action in {"confirm", "reject"}:
             return [CanConfirmPayment()]
         if self.action in {"receipts", "download_receipt"}:
             # The front desk hands receipts to clients.
             return [CanViewInvoices()]
         return [CanViewFinance()]
+
+    def list(self, request, *args, **kwargs):
+        from outbox.api.serializers import client_messages_map
+
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        rows = page if page is not None else list(queryset)
+        context = self.get_serializer_context()
+        context["client_messages"] = client_messages_map("finance.Payment", [p.pk for p in rows])
+        data = PaymentListSerializer(rows, many=True, context=context).data
+        return self.get_paginated_response(data) if page is not None else Response(data)
 
     @action(detail=False, methods=["post"])
     def record(self, request):
@@ -95,6 +109,22 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
             actor=request.user,
             reason=serializer.validated_data.get("reason", ""),
         )
+        return Response(PaymentDetailSerializer(payment).data)
+
+    @action(detail=True, methods=["post"])
+    def send_messages(self, request, pk=None):
+        """POST /finance/payments/{id}/send_messages/ — SMS and email the client again.
+
+        Sends the official receipt once the payment is confirmed, the
+        proof-of-payment message before that.
+        """
+        from outbox.client_messages import notify_payment_receipt, notify_payment_received
+
+        payment = self.get_object()
+        if payment.confirmed_at:
+            notify_payment_receipt(payment, actor=request.user)
+        else:
+            notify_payment_received(payment, actor=request.user)
         return Response(PaymentDetailSerializer(payment).data)
 
     @action(detail=True, methods=["get"])

@@ -40,6 +40,14 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
         max_digits=14, decimal_places=2, read_only=True,
     )
     client_phone = serializers.CharField(source="client.phone_number", read_only=True)
+    client_email = serializers.CharField(source="client.email", read_only=True)
+    # The latest SMS and email the client was sent about this invoice.
+    client_messages = serializers.SerializerMethodField()
+
+    def get_client_messages(self, obj):
+        from outbox.api.serializers import client_messages_for
+
+        return client_messages_for("finance.Invoice", obj.pk)
     # Payments recorded but not yet confirmed, and what can still be
     # recorded on top of them (the record-payment form starts from this).
     pending_payments_total = serializers.SerializerMethodField()
@@ -76,7 +84,7 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
             "cancelled_at", "cancelled_by", "cancelled_by_name", "cancelled_reason",
             "outstanding_balance", "confirmed_paid_total",
             "pending_payments_total", "available_to_record",
-            "client_phone",
+            "client_phone", "client_email", "client_messages",
             "created_at", "updated_at",
         ]
         read_only_fields = [

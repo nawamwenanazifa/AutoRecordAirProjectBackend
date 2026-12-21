@@ -40,3 +40,18 @@ def _two_factor_optional(settings):
     """Two-step sign-in is tested in tests/test_two_factor.py. Everywhere
     else, signing in with a password alone is enough."""
     settings.TWO_FACTOR_REQUIRED_ROLES = []
+
+
+@pytest.fixture(autouse=True)
+def _outbox_in_memory(settings):
+    """Emails and SMS are sent inline, SMS to an in-memory list, and email
+    domains are not looked up in DNS (tests/test_contacts.py covers that)."""
+    from outbox.sms_backends import locmem
+
+    settings.SMS_BACKEND = "outbox.sms_backends.locmem.LocMemSmsBackend"
+    settings.OUTBOX_SEND_IN_BACKGROUND = False
+    settings.OUTBOX_INSTANT_RETRIES = 0
+    settings.SMS_ENABLED = True
+    settings.EMAIL_DOMAIN_CHECK = False
+    locmem.outbox.clear()
+    yield locmem.outbox
