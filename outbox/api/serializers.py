@@ -51,7 +51,7 @@ def client_messages_for(entity, entity_id):
 class OutboundMessageSerializer(serializers.ModelSerializer):
     channel_display = serializers.CharField(source="get_channel_display", read_only=True)
     purpose_display = serializers.CharField(source="get_purpose_display", read_only=True)
-    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    status_display = serializers.SerializerMethodField()
     client_name = serializers.SerializerMethodField()
     recipient_name = serializers.SerializerMethodField()
 
@@ -65,6 +65,11 @@ class OutboundMessageSerializer(serializers.ModelSerializer):
             "error", "attempts", "last_attempt_at", "sent_at", "created_at",
         ]
         read_only_fields = fields
+
+    def get_status_display(self, obj):
+        if obj.status == "sent" and obj.channel == Channel.SMS and obj.provider in ("console", "locmem"):
+            return "Logged only"
+        return obj.get_status_display()
 
     def get_client_name(self, obj):
         return obj.client.display_name if obj.client_id and obj.client else None

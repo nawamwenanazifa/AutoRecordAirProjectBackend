@@ -55,6 +55,11 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
             return [CanSendClientMessages()]
         if self.action in {"confirm", "reject"}:
             return [CanConfirmPayment()]
+        if self.action == "list" and self.request.query_params.get("invoice"):
+            # The payments on one invoice, and whether the client was
+            # messaged, belong with the invoice: whoever can open the
+            # invoice (the front desk too) sees them.
+            return [CanViewInvoices()]
         if self.action in {"receipts", "download_receipt"}:
             # The front desk hands receipts to clients.
             return [CanViewInvoices()]

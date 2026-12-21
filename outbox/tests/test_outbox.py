@@ -292,3 +292,11 @@ def test_payment_list_shows_each_payments_messages(_outbox_in_memory):
     rows = r.data["results"] if isinstance(r.data, dict) else r.data
     assert len(rows) == 2
     assert all(row["client_messages"]["sms"]["status"] == Status.SENT for row in rows)
+
+
+def test_front_desk_sees_payments_on_an_invoice_but_not_all_payments(_outbox_in_memory):
+    invoice = make_invoice(ClientFactory())
+    reception = make_user("reception")
+    _record_cash(reception, invoice)
+    assert _api(reception).get(PAYMENTS + f"?invoice={invoice.pk}").status_code == 200
+    assert _api(reception).get(PAYMENTS).status_code == 403
