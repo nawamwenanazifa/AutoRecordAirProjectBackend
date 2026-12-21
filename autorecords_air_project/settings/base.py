@@ -219,6 +219,8 @@ REST_FRAMEWORK = {
         # address, so keep "auth" (sign-in) above the busiest morning rush.
         "auth": env("AUTH_THROTTLE_RATE", default="20/min"),
         "token": env("TOKEN_THROTTLE_RATE", default="240/min"),
+        # Crash reports from the browser app (POST /api/v1/client-errors/).
+        "client_errors": env("CLIENT_ERROR_THROTTLE_RATE", default="30/min"),
     },
     # Behind a reverse proxy set NUM_PROXIES (usually 1) so the limit
     # counts the real client address, not the proxy's.

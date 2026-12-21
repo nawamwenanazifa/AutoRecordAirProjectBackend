@@ -3,6 +3,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from core.files import serve_protected_file
+from core.api.client_errors import ClientErrorView
 from core.views import health
 from reports.api.views.approvals_views import DashboardApprovalsView
 
@@ -11,6 +12,7 @@ urlpatterns = [
     path("healthz/", health, name="health"),
     # Signed, expiring download links for uploaded files (core/files.py).
     path("api/v1/files/<str:token>/", serve_protected_file, name="protected-file"),
+    path("api/v1/client-errors/", ClientErrorView.as_view(), name="client-errors"),
     path("api/v1/dashboard/approvals/", DashboardApprovalsView.as_view(), name="dashboard-approvals"),
 
     path("api/v1/", include("accounts.api.urls")),
