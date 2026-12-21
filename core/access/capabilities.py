@@ -98,8 +98,10 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     # --- Finance (§2.C, §2.E) ----------------------------------------------
     _c("finance.view", "Finance", "View payments, expenses, budgets and the cashbook", FINANCE_VIEWERS),
     _c("finance.record", "Finance", "Record expenses, purchase orders, refunds and petty cash", FINANCE_DESK),
-    _c("finance.confirm_payment", "Finance", "Confirm or reject a recorded payment", FINANCE_DESK,
-       "Nobody can confirm a payment they recorded themselves."),
+    # The Director can confirm too, so a station with a single accountant is
+    # never stuck when that accountant issued the invoice (maker-checker).
+    _c("finance.confirm_payment", "Finance", "Confirm or reject a recorded payment", [FINANCE_DESK, DIRECTOR],
+       "Nobody can confirm a payment they recorded themselves, or one against an invoice they issued."),
     _c("finance.authorize", "Finance", "Approve budgets and purchase orders", FINANCE_AUTHORIZERS),
     _c("finance.view_reports", "Finance", "View finance statements (income statement, summary)", FINANCE_VIEWERS),
     _c("finance.view_invoices", "Finance", "View invoices, receipts and client ledgers",
