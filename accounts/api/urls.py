@@ -30,6 +30,7 @@ from accounts.api.views.auth_views import (
     TwoFactorStatusView,
 )
 from accounts.api.views.permission_views import UserPermissionViewSet
+from accounts.api.views.user_views import MyPersonalDataView
 
 # SimpleRouter: no browsable API root listing every endpoint.
 router = SimpleRouter()
@@ -46,6 +47,7 @@ urlpatterns = [
     # POST {"refresh": "..."} — revokes the refresh token on sign-out.
     path("auth/logout/", LogoutView.as_view(), name="token-blacklist"),
     path("auth/me/", MeView.as_view(), name="me"),
+    path("auth/me/personal-data/", MyPersonalDataView.as_view(), name="my-personal-data"),
     path("auth/password/reset/", PasswordResetRequestView.as_view(), name="password-reset"),
     path("auth/password/reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
     path("auth/password/change/", PasswordChangeView.as_view(), name="password-change"),

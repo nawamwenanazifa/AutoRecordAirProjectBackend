@@ -42,6 +42,19 @@ class RequestLoggingMiddleware:
 
 
 # --- NEW: Staff Activity Audit Trail ---
+def client_ip(request):
+    """The caller's address. X-Forwarded-For is only trusted as far as
+    our own proxies (NUM_PROXIES) wrote it; the left-most entries can be
+    typed by anyone."""
+    from django.conf import settings
+
+    proxies = settings.REST_FRAMEWORK.get("NUM_PROXIES") or 0
+    forwarded = [a.strip() for a in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if a.strip()]
+    if proxies and forwarded:
+        return forwarded[-min(proxies, len(forwarded))]
+    return request.META.get("REMOTE_ADDR")
+
+
 class StaffActivityLogMiddleware:
     """
     Automatically logs POST, PUT, PATCH, and DELETE requests 
@@ -61,12 +74,7 @@ class StaffActivityLogMiddleware:
                 
                 user = getattr(request, "user", None)
                 if user and user.is_authenticated:
-                    # Extract IP Address
-                    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-                    if x_forwarded_for:
-                        ip = x_forwarded_for.split(',')[0]
-                    else:
-                        ip = request.META.get('REMOTE_ADDR')
+                    ip = client_ip(request)
 
                     # Create a readable action string
                     method_map = {
