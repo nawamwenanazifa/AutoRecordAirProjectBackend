@@ -117,6 +117,22 @@ class InvoiceIssuerCannotConfirmTests(TestCase):
         r = api.post(f"/api/v1/finance/payments/{payment.pk}/confirm/", {}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
 
+    def test_director_confirms_when_the_only_accountant_issued_the_invoice(self):
+        api = APIClient()
+        accountant = _staff("solo-accountant", "accountant")
+        cashier = _staff("solo-cashier", "reception")
+        director = _staff("solo-director", "director")
+        today = timezone.localdate()
+        invoice = Invoice.objects.create(
+            reference_number="INV-SOLO-TEST", client=ClientFactory(), amount=Decimal("100000"),
+            period_start=today, period_end=today, status="issued", issued_by=accountant,
+        )
+        payment = Payment.objects.create(invoice=invoice, amount=Decimal("100000"), method="cash",
+                                         received_at=timezone.now(), recorded_by=cashier)
+        api.force_authenticate(director)
+        r = api.post(f"/api/v1/finance/payments/{payment.pk}/confirm/", {}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+
     def test_invoice_detail_shows_amount_still_recordable(self):
         api = APIClient()
         accountant = _staff("avail-accountant", "accountant")
