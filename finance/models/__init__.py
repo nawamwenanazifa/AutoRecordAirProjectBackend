@@ -4,6 +4,7 @@ from finance.models.expense_model import Expense  # noqa: F401
 from finance.models.invoice_model import Invoice  # noqa: F401
 from finance.models.payment_model import Payment  # noqa: F401
 from finance.models.refund_model import Refund, RefundStatus  # noqa: F401
+from finance.models.cash_handover_model import CashHandover, CashHandoverStatus  # noqa: F401
 from finance.models.petty_cash_model import PettyCashFund, PettyCashTransaction  # noqa: F401
 
 
@@ -18,6 +19,8 @@ from finance.models.purchase_order_model import (  # noqa: F401
 
 __all__ = [
     "Budget",
+    "CashHandover",
+    "CashHandoverStatus",
     "Expense",
     "Invoice",
     "Payment",

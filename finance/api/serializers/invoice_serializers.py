@@ -40,6 +40,26 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
         max_digits=14, decimal_places=2, read_only=True,
     )
     client_phone = serializers.CharField(source="client.phone_number", read_only=True)
+    # Payments recorded but not yet confirmed, and what can still be
+    # recorded on top of them (the record-payment form starts from this).
+    pending_payments_total = serializers.SerializerMethodField()
+    available_to_record = serializers.SerializerMethodField()
+
+    def _pending(self, obj):
+        from django.db.models import Sum
+
+        if not hasattr(obj, "_pending_total"):
+            obj._pending_total = (
+                obj.payments.filter(confirmed_at__isnull=True, is_deleted=False)
+                .aggregate(total=Sum("amount")).get("total") or 0
+            )
+        return obj._pending_total
+
+    def get_pending_payments_total(self, obj):
+        return str(self._pending(obj))
+
+    def get_available_to_record(self, obj):
+        return str(max(obj.outstanding_balance - self._pending(obj), 0))
 
     class Meta:
         model = Invoice
@@ -55,6 +75,7 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
             "due_at", "paid_at",
             "cancelled_at", "cancelled_by", "cancelled_by_name", "cancelled_reason",
             "outstanding_balance", "confirmed_paid_total",
+            "pending_payments_total", "available_to_record",
             "client_phone",
             "created_at", "updated_at",
         ]
