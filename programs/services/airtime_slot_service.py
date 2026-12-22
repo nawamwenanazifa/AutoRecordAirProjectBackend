@@ -83,6 +83,40 @@ def register_payment_confirmation_checker(fn):
     _payment_confirmation_checker = fn
 
 
+_late_order_checker = None
+
+
+def register_late_order_checker(fn):
+    """Install the check for a paid order whose dates have passed. It takes
+    ``enrollment`` and ``program``. Called by Finance."""
+    global _late_order_checker
+    _late_order_checker = fn
+
+
+def is_late_order_paid(*, enrollment, program):
+    return (
+        enrollment is not None
+        and _late_order_checker is not None
+        and _late_order_checker(enrollment=enrollment, program=program)
+    )
+
+
+_payment_block_explainer = None
+
+
+def register_payment_block_explainer(fn):
+    """Install the function that words why a payment check failed. It takes
+    ``client``, ``program`` and ``enrollment``. Called by Finance."""
+    global _payment_block_explainer
+    _payment_block_explainer = fn
+
+
+def explain_payment_block(*, client, program, enrollment=None):
+    if _payment_block_explainer is None:
+        return ""
+    return _payment_block_explainer(client=client, program=program, enrollment=enrollment)
+
+
 def _assert_payment_confirmed(*, client, scheduled_start, program=None):
     """Gate 3 of §2.E. Raises PaymentGateNotSatisfied if the payment
     cannot be verified — including the case where Finance has not yet
@@ -283,7 +317,12 @@ def _assert_still_airable(slot):
         raise ProgramNotApproved()
     if client.status != ClientStatus.ACTIVE:
         raise ClientNotActive()
-    _assert_payment_confirmed(client=client, scheduled_start=slot.scheduled_start, program=program)
+    try:
+        _assert_payment_confirmed(client=client, scheduled_start=slot.scheduled_start, program=program)
+    except PaymentGateNotSatisfied:
+        # A booking may have moved a paid order to new dates.
+        if slot.booking_id is None or not is_late_order_paid(enrollment=slot.enrollment, program=program):
+            raise
 
 
 def _lock_slot(slot_id):

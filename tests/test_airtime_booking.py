@@ -3,6 +3,7 @@ Scheduling a whole booking: frequency, period, days, times and duration
 become individual airings, and every slot can report those details.
 """
 from datetime import date, time, timedelta
+from decimal import Decimal
 
 import pytest
 from django.db import connection
@@ -13,6 +14,7 @@ from rest_framework.test import APIClient
 from accounts.models import Role
 from clients.tests.factories import ClientFactory
 from core.models import AuditLog
+from finance.services.payment_service import confirm_payment, record_payment
 from products.models import Enrollment, EnrollmentStatus, Product
 from programs.models import AirtimeBooking, AirtimeSlot
 from programs.services.airtime_booking_service import airing_dates
@@ -133,10 +135,122 @@ def test_unpaid_date_stops_the_whole_booking(world):
         BOOK, _payload(world, period_end=str(start + timedelta(days=60))), format="json",
     )
     assert r.status_code == 422, r.data
-    assert "No fully paid invoice" in str(r.data)
+    assert "has no invoice yet" in str(r.data)
+    assert "not paid for" in str(r.data)
     assert not AirtimeSlot.objects.exists() and not AirtimeBooking.objects.exists()
     order.refresh_from_db()
     assert order.status == EnrollmentStatus.READY_FOR_SCHEDULING
+
+
+def _late_order(world, **invoice_fields):
+    """Make the order a paid one whose dates (3 days, 2 times) have passed."""
+    people, client, program, order, start = world
+    today = timezone.localdate()
+    invoice = make_invoice(client, days=(-7, -5))
+    pay(invoice, "100000.00", recorder=people["reception"], confirmer=people["finance"])
+    type(invoice).objects.filter(pk=invoice.pk).update(**invoice_fields)
+    order.booking_start, order.booking_end = today - timedelta(days=7), today - timedelta(days=5)
+    order.invoice = invoice
+    order.save()
+    # The client has no other invoice that could cover the new dates.
+    client.invoices.exclude(pk=invoice.pk).update(status="cancelled")
+    return invoice
+
+
+def test_paid_order_can_move_to_new_dates(world):
+    invoice = _late_order(world)
+    api = _api(world[0]["programs_director"])
+    r = api.post(BOOK, _payload(world), format="json")
+    assert r.status_code == 201, r.data
+    log = AuditLog.objects.get(action="airtime_booking.paid_order_moved")
+    assert log.extra["invoice"] == invoice.reference_number
+
+    # It can be cleared, but the order has no airings left to give.
+    slot = AirtimeSlot.objects.first()
+    assert api.post(f"{SLOTS}{slot.pk}/clear/", {}, format="json").status_code == 200
+    later = str(world[4] + timedelta(days=5))
+    r = api.post(BOOK, _payload(world, frequency="once", period_start=later, times=["10:00"]), format="json")
+    assert r.status_code == 400 and "0 left" in str(r.data)
+
+
+def test_moved_order_cannot_exceed_what_was_ordered_or_use_past_dates(world):
+    _late_order(world)
+    api = _api(world[0]["programs_director"])
+    r = api.post(BOOK, _payload(world, period_end=str(world[4] + timedelta(days=3))), format="json")
+    assert r.status_code == 400 and "paid for 6 airings" in str(r.data)
+    yesterday = str(timezone.localdate() - timedelta(days=1))
+    r = api.post(BOOK, _payload(world, frequency="once", period_start=yesterday), format="json")
+    assert r.status_code == 400 and "in the past" in str(r.data)
+    assert not AirtimeSlot.objects.exists()
+
+
+def test_order_that_is_not_fully_paid_or_not_late_cannot_move(world):
+    today = timezone.localdate()
+    invoice = _late_order(world, amount="100001.00")
+    api = _api(world[0]["programs_director"])
+    assert "only partly paid" in str(api.post(BOOK, _payload(world), format="json").data)
+
+    invoice.refresh_from_db()
+    invoice.amount, invoice.period_end = "100000.00", today
+    invoice.save()
+    assert "only for airings from" in str(api.post(BOOK, _payload(world), format="json").data)
+
+    # Without the order, its payment is no use for a different booking.
+    invoice.period_end = today - timedelta(days=5)
+    invoice.save()
+    assert api.post(BOOK, _payload(world, enrollment=None), format="json").status_code == 422
+
+
+def _refusal(world, **changes):
+    """Book past every paid date, so the payment check always refuses."""
+    start = world[4] + timedelta(days=200)
+    r = _api(world[0]["programs_director"]).post(BOOK, _payload(
+        world, period_start=str(start), period_end=str(start), **changes,
+    ), format="json")
+    assert r.status_code == 422, r.data
+    return str(r.data)
+
+
+def test_payment_refusal_says_what_is_wrong(world):
+    people, client, program, order, start = world
+    paid = client.invoices.get()
+    invoice = make_invoice(client, amount="1000.00")
+    order.invoice = invoice
+    order.save()
+    ref = invoice.reference_number
+
+    assert f"{ref} has not been paid" in _refusal(world)
+    payment = record_payment(
+        invoice_id=invoice.pk, amount=Decimal("400.00"), method="cash",
+        received_at=timezone.now(), actor=people["reception"],
+    )
+    assert "accounts have not confirmed" in _refusal(world)
+    confirm_payment(payment_id=payment.pk, actor=people["finance"])
+    assert f"{ref} is only partly paid" in _refusal(world)
+    pay(invoice, "600.00", recorder=people["reception"], confirmer=people["finance"])
+    assert f"{ref} is paid, but only for airings from" in _refusal(world)
+
+    other = make_program()
+    invoice.program = other
+    invoice.save()
+    assert f"but for the program {other.name}" in _refusal(world)
+
+    # Without an order, the client's own invoices are named.
+    invoice.delete()
+    assert f"{paid.reference_number} is paid, but only" in _refusal(world, enrollment=None)
+
+
+def test_queue_shows_each_orders_invoice(world):
+    people, client, program, order, start = world
+    api = _api(people["programs_director"])
+    url = "/api/v1/products/enrollments/"
+    assert api.get(url).data["results"][0]["invoice_status"] is None
+    order.invoice = client.invoices.get()
+    order.save()
+    row = api.get(url).data["results"][0]
+    assert row["invoice_status"] == "paid"
+    assert row["invoice_reference"] == order.invoice.reference_number
+    assert str(row["invoice_period_end"]) == str(order.invoice.period_end)
 
 
 def test_presenter_clash_stops_the_whole_booking_and_names_the_time(world):

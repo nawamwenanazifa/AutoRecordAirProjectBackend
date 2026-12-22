@@ -59,7 +59,7 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
     later be invoiced, paid, and approved per §E workflow.
     """
 
-    queryset = Enrollment.objects.select_related("client", "product").all()
+    queryset = Enrollment.objects.select_related("client", "product__program", "invoice").all()
     serializer_class = EnrollmentSerializer
     filterset_fields = ["status", "source", "client", "product"]
     search_fields = ["product__name", "notes"]
