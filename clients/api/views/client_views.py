@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -10,14 +11,23 @@ from clients.api.serializers import (
     ClientStatusChangeSerializer,
 )
 from clients.constants import ClientStatus
+from clients.selectors.client_activity import client_activity
 from clients.selectors.client_selectors import get_status_history, list_clients
-from clients.services.client_service import transition_client_status
+from clients.services.client_service import (
+    audit_client_registered,
+    audit_client_updated,
+    delete_client,
+    snapshot,
+    transition_client_status,
+)
 from clients.api.permissions import (
     CanChangeClientStatus,
     CanDeleteClients,
+    CanViewClientActivity,
     CanViewClients,
     CanWriteClients,
 )
+from logs.api.serializers import AuditLogSerializer
 
 
 class ClientViewSet(viewsets.ModelViewSet):
@@ -35,6 +45,8 @@ class ClientViewSet(viewsets.ModelViewSet):
             return [CanDeleteClients()]
         if self.action in {"create", "update", "partial_update"}:
             return [CanWriteClients()]
+        if self.action == "activity":
+            return [CanViewClientActivity()]
         return [CanViewClients()]
 
     def get_queryset(self):
@@ -43,8 +55,17 @@ class ClientViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         return ClientListSerializer if self.action == "list" else ClientDetailSerializer
 
+    @transaction.atomic
+    def perform_create(self, serializer):
+        audit_client_registered(client=serializer.save(), actor=self.request.user)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        before = snapshot(serializer.instance, serializer.validated_data)
+        audit_client_updated(client=serializer.save(), before=before, actor=self.request.user)
+
     def perform_destroy(self, instance):
-        instance.delete()  # soft delete
+        delete_client(client=instance, actor=self.request.user)
 
     def _transition(self, request, new_status):
         client = self.get_object()
@@ -68,3 +89,10 @@ class ClientViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def status_history(self, request, pk=None):
         return Response(ClientStatusChangeSerializer(get_status_history(pk), many=True).data)
+
+    @action(detail=True, methods=["get"])
+    def activity(self, request, pk=None):
+        """GET /clients/{id}/activity/ - the audit trail of one client:
+        the client record, its contacts, bookings, invoices and payments."""
+        page = self.paginate_queryset(client_activity(self.get_object()))
+        return self.get_paginated_response(AuditLogSerializer(page, many=True).data)

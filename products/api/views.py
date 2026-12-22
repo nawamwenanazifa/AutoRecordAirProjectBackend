@@ -9,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from core.access import user_has_capability
 from core.permissions import Capability
+from core.services.audit import record_audit_log
 from rest_framework.response import Response
 
 from products.api.serializers import EnrollmentSerializer, ProductSerializer
@@ -21,6 +22,16 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
+
+
+def _audit_enrollment(enrollment, *, actor, event, **extra):
+    record_audit_log(
+        actor=actor, action=f"enrollment.{event}", entity="products.Enrollment", entity_id=enrollment.pk,
+        extra={
+            "client_id": enrollment.client_id, "client": enrollment.client.display_name,
+            "product": enrollment.product.name, **extra,
+        },
+    )
 
 
 class ProductViewSet(viewsets.ModelViewSet):
@@ -93,6 +104,11 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
                     enrolled_by=request.user,  # Track who created it
                 )
 
+                _audit_enrollment(
+                    enrollment, actor=request.user, event="created",
+                    quantity=enrollment.quantity, total=enrollment.total_bill,
+                )
+
                 # Notify Accountants that a new enrollment needs confirmation
                 if Notification:
                     from accounts.models import User
@@ -124,6 +140,22 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
 
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        before = {f: getattr(serializer.instance, f) for f in serializer.validated_data}
+        enrollment = serializer.save()
+        changed = sorted(f for f, old in before.items() if getattr(enrollment, f) != old)
+        if changed:
+            extra = {"changed_fields": changed}
+            if "status" in changed:
+                extra.update(previous_status=before["status"], new_status=enrollment.status)
+            _audit_enrollment(enrollment, actor=self.request.user, event="updated", **extra)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        instance.delete(user=self.request.user)
+        _audit_enrollment(instance, actor=self.request.user, event="deleted")
 
     def partial_update(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -196,7 +228,9 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
         
         enrollment.status = EnrollmentStatus.CONFIRMED
         enrollment.confirmed_by = request.user
-        enrollment.save()
+        with transaction.atomic():
+            enrollment.save()
+            _audit_enrollment(enrollment, actor=request.user, event="confirmed")
         
         # Notify the Programs Director and Production Manager
         if Notification:
@@ -231,5 +265,7 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
             )
         
         enrollment.status = EnrollmentStatus.READY_FOR_SCHEDULING
-        enrollment.save()
+        with transaction.atomic():
+            enrollment.save()
+            _audit_enrollment(enrollment, actor=request.user, event="ready_for_scheduling")
         return Response({"message": "Ready for scheduling.", "status": enrollment.status})

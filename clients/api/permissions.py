@@ -6,5 +6,13 @@ CanViewClients = Capability("client.view")
 CanWriteClients = Capability("client.manage")
 CanChangeClientStatus = Capability("client.change_status")
 CanDeleteClients = Capability("client.delete")
+# One client's audit trail: the same people who may read the whole trail.
+CanViewClientActivity = Capability("logs.audit")
 
-__all__ = ["CanChangeClientStatus", "CanDeleteClients", "CanViewClients", "CanWriteClients"]
+__all__ = [
+    "CanChangeClientStatus",
+    "CanDeleteClients",
+    "CanViewClientActivity",
+    "CanViewClients",
+    "CanWriteClients",
+]
