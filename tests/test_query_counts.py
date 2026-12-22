@@ -26,6 +26,7 @@ ENDPOINTS = [
     "/api/v1/reports/dashboard-stats/",
     "/api/v1/reports/dashboard-analytics/",
     "/api/v1/users/",
+    "/api/v1/users/system-users/",
     "/api/v1/logs/audit/",
     "/api/v1/programs/",
     "/api/v1/hr/attendance/",

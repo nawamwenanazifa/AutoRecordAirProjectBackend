@@ -1,0 +1,7 @@
+first_name,last_name,username,role,email,phone_number,job_title
+First,Last,developer.username,System Administrator,,,System developer
+First,Last,maintenance.username,System Administrator,,,System maintenance
+First,Last,director.username,Director,,,
+First,Last,manager.username,Station Manager,,,
+First,Last,accountant.username,Accountant,,,
+First,Last,cashier.username,Reception / Front Desk / Cashier,,,

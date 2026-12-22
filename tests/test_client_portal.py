@@ -223,6 +223,7 @@ def test_login_is_not_a_staff_member(world):
     assert user.is_active_staff is False
     director = _staff("director")
     assert "acme" not in [u["username"] for u in director.get("/api/v1/users/?page_size=100").data["results"]]
+    assert "acme" not in [u["username"] for u in director.get("/api/v1/users/system-users/?page_size=100").data["results"]]
     assert "client" not in str(director.get("/api/v1/roles/").data)
     assert not Attendance.objects.filter(user=user).exists()  # signing in clocks staff in
     me = world["api"].get("/api/v1/auth/me/").data

@@ -214,9 +214,10 @@ def disable_own(user, *, password, code):
 def reset_for_user(*, user, actor):
     """Director/Admin: clear someone's 2FA (lost phone). They set it up
     again at their next sign-in if their role needs it."""
-    from accounts.services.user_service import revoke_all_sessions
+    from accounts.services.user_service import assert_may_manage_account, revoke_all_sessions
     from core.services.audit import record_audit_log
 
+    assert_may_manage_account(actor=actor, user=user)
     _remove(user)
     revoked = revoke_all_sessions(user)
     record_audit_log(

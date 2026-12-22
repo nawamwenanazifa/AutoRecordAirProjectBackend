@@ -51,3 +51,6 @@ Thumbs.db
 var/
 !.env.docker.example
 /backups/
+
+# Real staff details for manage.py create_users
+/users.csv

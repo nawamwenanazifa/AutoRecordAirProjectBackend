@@ -27,7 +27,7 @@ from accounts.models import Company, Department, Role
 from accounts.services import register_staff_member
 from hr.models import EmployeeType
 from core.access import user_has_capability
-from core.constants.roles import CLIENT
+from core.constants.roles import ADMIN, CLIENT
 from core.constants.roles.protected_roles import PROTECTED_ROLES
 
 User = get_user_model()
@@ -108,6 +108,23 @@ class UserSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         request = self.context.get("request")
         actor = getattr(request, "user", None)
+        if actor is not None and self.instance is not None:
+            # A password reset link goes to the email address, so changing an
+            # administrator's email is as good as changing their password.
+            current_role = getattr(self.instance.role, "name", None)
+            touches_login = (
+                ("email" in attrs and (attrs["email"] or None) != (self.instance.email or None))
+                or ("role" in attrs and attrs["role"] != self.instance.role)
+            )
+            if (
+                touches_login
+                and self.instance.has_system_access
+                and (self.instance.is_superuser or current_role in PROTECTED_ROLES)
+                and not user_has_capability(actor, "system.manage_permissions")
+            ):
+                raise serializers.ValidationError(
+                    "Only the Director or an Admin can change the email or role of this account."
+                )
         if actor is not None and "role" in attrs:
             role = attrs["role"]
             current = getattr(self.instance, "role", None)
@@ -135,6 +152,31 @@ class UserSerializer(serializers.ModelSerializer):
             actor=self.context["request"].user,
             data=validated_data,
         )
+
+
+class SystemUserSerializer(UserSerializer):
+    """A person who can sign in, as shown on the System users page."""
+
+    role_display = serializers.SerializerMethodField()
+    is_administrator = serializers.SerializerMethodField()
+    two_factor_enabled = serializers.SerializerMethodField()
+
+    class Meta(UserSerializer.Meta):
+        fields = UserSerializer.Meta.fields + [
+            "role_display", "is_administrator", "is_superuser", "last_login", "two_factor_enabled",
+        ]
+        read_only_fields = UserSerializer.Meta.read_only_fields + ["is_superuser", "last_login"]
+
+    def get_role_display(self, obj):
+        return str(obj.role) if obj.role_id else None
+
+    def get_is_administrator(self, obj):
+        return obj.is_superuser or ADMIN in obj.active_role_slugs
+
+    def get_two_factor_enabled(self, obj):
+        # Reverse one-to-one: read through select_related, one query for the list.
+        device = getattr(obj, "two_factor_device", None)
+        return bool(device and device.confirmed_at)
 
 
 class GrantAccessSerializer(serializers.Serializer):
