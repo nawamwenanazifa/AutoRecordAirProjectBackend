@@ -95,6 +95,11 @@ class AirtimeSlotAlreadyCleared(ProgramException, ConflictError):
     code = "AIRTIME_ALREADY_CLEARED"
 
 
+class AirtimeSlotAlreadyBlocked(ProgramException, ConflictError):
+    message = "This airtime slot is already off air."
+    code = "AIRTIME_ALREADY_BLOCKED"
+
+
 class CustomerConfirmationLocked(ProgramException, ConflictError):
     message = "The customer has already confirmed this show."
     code = "CUSTOMER_CONFIRMATION_LOCKED"
@@ -105,6 +110,7 @@ __all__ = [
     "AirtimeSlotNotAired",
     "CustomerConfirmationLocked",
     "EnrollmentNotSchedulable",
+    "AirtimeSlotAlreadyBlocked",
     "AirtimeSlotAlreadyCleared",
     "AirtimeSlotAlreadyCompleted",
     "AirtimeSlotNotCleared",
