@@ -110,6 +110,55 @@ def _get_slot(slot_id):
     return slot
 
 
+def resolve_schedulable(*, program_id, client_id, enrollment_id=None):
+    """Load the program, client and order of a scheduling request and run
+    the gates that don't depend on the date: the program is approved, the
+    client is active, and the order (if any) is ready for scheduling."""
+    # --- Resolve program ---------------------------------------------------
+    program = Program.objects.filter(pk=program_id).first()
+    if program is None:
+        raise ProgramNotFound()
+
+    # --- Resolve client ----------------------------------------------------
+    client = Client.objects.filter(pk=client_id).first()
+    if client is None:
+        raise ClientNotFound()
+
+    # --- Resolve the order being fulfilled, if any ---------------------------
+    enrollment = None
+    if enrollment_id is not None:
+        from products.models import Enrollment, EnrollmentStatus
+
+        enrollment = (
+            Enrollment.objects.select_for_update()
+            .filter(pk=enrollment_id, client_id=client.pk)
+            .first()
+        )
+        if enrollment is None or enrollment.status not in (
+            EnrollmentStatus.READY_FOR_SCHEDULING, EnrollmentStatus.SCHEDULED,
+        ):
+            raise EnrollmentNotSchedulable()
+
+    # --- Gate 1: Director approval (§2.B) ----------------------------------
+    if program.approval_status != ApprovalStatus.APPROVED:
+        raise ProgramNotApproved()
+
+    # --- Gate 2: client must be active (§2.A) ------------------------------
+    if client.status != ClientStatus.ACTIVE:
+        raise ClientNotActive()
+
+    return program, client, enrollment
+
+
+def mark_enrollment_scheduled(enrollment, *, actor):
+    from products.models import EnrollmentStatus
+
+    if enrollment is not None and enrollment.status != EnrollmentStatus.SCHEDULED:
+        enrollment.status = EnrollmentStatus.SCHEDULED
+        enrollment.updated_by = actor
+        enrollment.save(update_fields=["status", "updated_by", "updated_at"])
+
+
 def _primary_presenter_for(program):
     """Return the program's primary presenter, or None."""
     assignment = (
@@ -166,38 +215,9 @@ def create_airtime_slot(
     PaymentGateNotSatisfied — payment is not confirmed.
     AirtimeOverlap          — the presenter/time window is already booked.
     """
-    # --- Resolve program ---------------------------------------------------
-    program = Program.objects.filter(pk=program_id).first()
-    if program is None:
-        raise ProgramNotFound()
-
-    # --- Resolve client ----------------------------------------------------
-    client = Client.objects.filter(pk=client_id).first()
-    if client is None:
-        raise ClientNotFound()
-
-    # --- Resolve the order being fulfilled, if any ---------------------------
-    enrollment = None
-    if enrollment_id is not None:
-        from products.models import Enrollment, EnrollmentStatus
-
-        enrollment = (
-            Enrollment.objects.select_for_update()
-            .filter(pk=enrollment_id, client_id=client.pk)
-            .first()
-        )
-        if enrollment is None or enrollment.status not in (
-            EnrollmentStatus.READY_FOR_SCHEDULING, EnrollmentStatus.SCHEDULED,
-        ):
-            raise EnrollmentNotSchedulable()
-
-    # --- Gate 1: Director approval (§2.B) ----------------------------------
-    if program.approval_status != ApprovalStatus.APPROVED:
-        raise ProgramNotApproved()
-
-    # --- Gate 2: client must be active (§2.A) ------------------------------
-    if client.status != ClientStatus.ACTIVE:
-        raise ClientNotActive()
+    program, client, enrollment = resolve_schedulable(
+        program_id=program_id, client_id=client_id, enrollment_id=enrollment_id,
+    )
 
     # --- Gate 3: payment must be confirmed (§2.E) --------------------------
     _assert_payment_confirmed(
@@ -242,10 +262,7 @@ def create_airtime_slot(
         },
     )
 
-    if enrollment is not None and enrollment.status != EnrollmentStatus.SCHEDULED:
-        enrollment.status = EnrollmentStatus.SCHEDULED
-        enrollment.updated_by = actor
-        enrollment.save(update_fields=["status", "updated_by", "updated_at"])
+    mark_enrollment_scheduled(enrollment, actor=actor)
     return slot
 
 
@@ -308,6 +325,24 @@ def clear_airtime_slot(*, slot_id, actor):
         extra={"program_id": slot.program_id, "client_id": slot.client_id},
     )
     return slot
+
+
+@transaction.atomic
+def clear_airtime_booking(*, slot_id, actor):
+    """Clear every airing still pending in the booking ``slot_id`` belongs
+    to. All or nothing: if one no longer qualifies, none are cleared."""
+    slot = _get_slot(slot_id)
+    if slot.booking_id is None:
+        return clear_airtime_slot(slot_id=slot_id, actor=actor)
+    pending = list(
+        AirtimeSlot.objects.pending_clearance()
+        .filter(booking_id=slot.booking_id).values_list("pk", flat=True)
+    )
+    if not pending:
+        raise AirtimeSlotAlreadyCleared()
+    for pk in pending:
+        clear_airtime_slot(slot_id=pk, actor=actor)
+    return _get_slot(slot_id)
 
 
 @transaction.atomic
@@ -407,6 +442,7 @@ def record_customer_confirmation(
 
 
 __all__ = [
+    "clear_airtime_booking",
     "clear_airtime_slot",
     "record_customer_confirmation",
     "create_airtime_slot",

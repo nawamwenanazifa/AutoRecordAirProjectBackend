@@ -17,9 +17,7 @@ def list_airtime_slots(*, filters=None):
         start            — inclusive lower bound on scheduled_start
         end              — inclusive upper bound on scheduled_end
     """
-    qs = AirtimeSlot.objects.select_related(
-        "program", "client", "presenter", "cleared_by", "completed_by",
-    )
+    qs = AirtimeSlot.objects.with_details()
 
     if not filters:
         return qs
@@ -42,7 +40,7 @@ def get_airtime_slot(*, slot_id):
     """Return one AirtimeSlot with related objects preloaded, or None."""
     return (
         AirtimeSlot.objects
-        .select_related("program", "client", "presenter", "cleared_by", "completed_by")
+        .with_details()
         .filter(pk=slot_id)
         .first()
     )
@@ -57,5 +55,5 @@ def for_presenter(*, user_id):
     return (
         AirtimeSlot.objects
         .for_presenter(user_id)
-        .select_related("program", "client")
+        .with_details()
     )

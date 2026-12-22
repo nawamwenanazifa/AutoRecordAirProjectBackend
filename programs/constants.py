@@ -23,6 +23,14 @@ class ClearanceStatus(models.TextChoices):
     BLOCKED = "blocked", "Blocked"
 
 
+class BookingFrequency(models.TextChoices):
+    """How often a scheduled booking airs."""
+    ONCE = "once", "One-off"
+    DAILY = "daily", "Daily"
+    WEEKLY = "weekly", "Weekly"
+    MONTHLY = "monthly", "Monthly"
+
+
 class CustomerConfirmationStatus(models.TextChoices):
     """Whether the customer has confirmed that an aired show really ran.
 
@@ -44,4 +52,4 @@ class ConfirmationChannel(models.TextChoices):
     EMAIL = "email", "Email"
 
 
-__all__ = ["ClearanceStatus", "ConfirmationChannel", "CustomerConfirmationStatus"]
+__all__ = ["BookingFrequency", "ClearanceStatus", "ConfirmationChannel", "CustomerConfirmationStatus"]

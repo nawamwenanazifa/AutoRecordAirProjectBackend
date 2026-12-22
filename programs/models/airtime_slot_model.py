@@ -27,6 +27,7 @@ from programs.managers.airtime_slot_manager import (
     ActiveAirtimeSlotManager,
     AllAirtimeSlotManager,
 )
+from programs.models.airtime_booking_model import AirtimeBooking
 from programs.models.program_model import Program
 
 
@@ -46,6 +47,13 @@ class AirtimeSlot(BaseModel):
         "products.Enrollment", related_name="airtime_slots",
         null=True, blank=True, on_delete=models.SET_NULL,
     )
+    # The booking this airing belongs to, and its place in it ("3 of 14").
+    # Empty on slots scheduled one at a time.
+    booking = models.ForeignKey(
+        AirtimeBooking, related_name="slots",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    airing_number = models.PositiveIntegerField(null=True, blank=True)
     scheduled_start = models.DateTimeField(db_index=True)
     scheduled_end = models.DateTimeField(db_index=True)
     presenter = models.ForeignKey(
@@ -123,6 +131,10 @@ class AirtimeSlot(BaseModel):
                 name="airtime_slot_end_after_start",
             ),
         ]
+
+    @property
+    def duration_seconds(self):
+        return int((self.scheduled_end - self.scheduled_start).total_seconds())
 
     def __str__(self):
         return f"{self.program.name} @ {self.scheduled_start:%Y-%m-%d %H:%M}"

@@ -29,6 +29,7 @@ from programs.api.permissions import (
     CanLogCompletion,
 )
 from programs.api.serializers import (
+    AirtimeBookingCreateSerializer,
     AirtimeSlotCreateSerializer,
     AirtimeSlotDetailSerializer,
     AirtimeSlotListSerializer,
@@ -36,6 +37,8 @@ from programs.api.serializers import (
 from programs.models import AirtimeSlot
 from programs.selectors import for_presenter, list_airtime_slots
 from programs.services import (
+    book_airtime,
+    clear_airtime_booking,
     clear_airtime_slot,
     create_airtime_slot,
     log_airtime_completion,
@@ -48,7 +51,7 @@ def _has_full_visibility(user):
 
 
 class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = AirtimeSlot.objects.all()
+    queryset = AirtimeSlot.objects.with_details()
     filterset_class = AirtimeSlotFilter
 
     def get_queryset(self):
@@ -66,7 +69,7 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
             return qs.filter(
                 Q(presenter=user) | Q(program__presenter=user),
                 scheduled_start__date__range=(today, today + timedelta(days=7)),
-            ).select_related("presenter", "program", "client").distinct().order_by("scheduled_start")
+            ).distinct().order_by("scheduled_start")
             
         # 3. Admins/Directors
         if not _has_full_visibility(user):
@@ -79,10 +82,12 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
             return AirtimeSlotListSerializer
         if self.action == "schedule":
             return AirtimeSlotCreateSerializer
+        if self.action == "book":
+            return AirtimeBookingCreateSerializer
         return AirtimeSlotDetailSerializer
 
     def get_permissions(self):
-        if self.action == "schedule":
+        if self.action in {"schedule", "book"}:
             return [CanScheduleAirtime()]
         if self.action == "clear":
             return [CanClearAirtime()]
@@ -119,11 +124,46 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    @action(detail=False, methods=["post"])
+    def book(self, request):
+        """POST /programs/airtime-slots/book/ — schedule a whole booking.
+
+        Takes the frequency, period, days, times and duration, and creates
+        every airing, or none if any of them fails a gate.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        booking = book_airtime(
+            program_id=data["program"],
+            client_id=data["client"],
+            enrollment_id=data.get("enrollment"),
+            presenter=data.get("presenter"),
+            frequency=data["frequency"],
+            period_start=data["period_start"],
+            period_end=data["period_end"],
+            weekdays=data["weekdays"],
+            times=data["times"],
+            duration_seconds=data["duration_seconds"],
+            ad_copy=data["ad_copy"],
+            instructions=data["instructions"],
+            actor=request.user,
+        )
+        return Response(
+            {"id": str(booking.pk), "total_airings": booking.total_airings},
+            status=status.HTTP_201_CREATED,
+        )
+
     @action(detail=True, methods=["post"])
     def clear(self, request, pk=None):
-        """POST /programs/airtime-slots/{id}/clear/ — Programs Director only."""
-        slot = clear_airtime_slot(slot_id=pk, actor=request.user)
-        return Response(AirtimeSlotDetailSerializer(slot).data)
+        """POST /programs/airtime-slots/{id}/clear/ — Programs Director only.
+
+        With ``{"whole_booking": true}`` every pending airing in the same
+        booking is cleared together.
+        """
+        clear = clear_airtime_booking if request.data.get("whole_booking") is True else clear_airtime_slot
+        slot = clear(slot_id=pk, actor=request.user)
+        return Response(AirtimeSlotDetailSerializer(slot, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], parser_classes=[MultiPartParser, FormParser, JSONParser])
     def complete(self, request, pk=None):
