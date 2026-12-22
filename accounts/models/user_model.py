@@ -43,6 +43,13 @@ class User(AbstractUser):
         Role, related_name="users",
         null=True, blank=True, on_delete=models.SET_NULL,
     )
+    # Set only on a client's own login (role "client"): the one client whose
+    # invoices, payments and schedule this person may see.
+    client = models.ForeignKey(
+        "clients.Client", related_name="portal_users",
+        null=True, blank=True, on_delete=models.PROTECT,
+        help_text="The client this login belongs to. Empty for staff.",
+    )
     # HR details: what the employee does and how PAYE applies to them.
     employee_type = models.ForeignKey(
         "hr.EmployeeType", related_name="employees",

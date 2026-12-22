@@ -142,6 +142,8 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("client.view", "Clients", "View clients and contacts", CLIENT_VIEWERS),
     _c("client.manage", "Clients", "Register and edit clients and contacts", CLIENT_DESK),
     _c("client.change_status", "Clients", "Suspend, blacklist or reactivate a client", CLIENT_STATUS_AUTHORITIES),
+    _c("client.manage_login", "Clients", "Give a client a login to see their own payments, or take it away",
+       SYSTEM_ADMINS),
     _c("client.delete", "Clients", "Delete a client", EXECUTIVE),
 
     # --- Products and orders -------------------------------------------------

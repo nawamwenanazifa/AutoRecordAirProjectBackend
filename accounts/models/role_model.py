@@ -6,13 +6,13 @@ accounts' own compile_permissions_for_role, built later), plus the
 from django.db import models
 
 from core.constants.roles.display_names import ROLE_DISPLAY_NAMES
-from core.constants.roles.roles import ALL_ROLES
+from core.constants.roles.roles import ALL_ROLES, CLIENT
 
 
 class Role(models.Model):
     name = models.CharField(
         max_length=30,
-        choices=[(slug, ROLE_DISPLAY_NAMES.get(slug, slug)) for slug in sorted(ALL_ROLES)],
+        choices=[(slug, ROLE_DISPLAY_NAMES.get(slug, slug)) for slug in sorted(ALL_ROLES | {CLIENT})],
         unique=True,
     )
     can_view = models.BooleanField(default=True)

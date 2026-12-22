@@ -201,8 +201,8 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
                     Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad is ready for scheduling.", link=link)
                     
             # 4. Notify Client (if they have a linked user account)
-            if hasattr(instance.client, 'user') and instance.client.user:
-                Notification.objects.create(recipient=instance.client.user, title="Ad Ready", message=f"Your ad for {instance.product.name} is ready and will be scheduled soon.")
+            for login in instance.client.portal_users.filter(is_active=True, has_system_access=True):
+                Notification.objects.create(recipient=login, title="Ad Ready", message=f"Your ad for {instance.product.name} is ready and will be scheduled soon.")
 
         return response
 

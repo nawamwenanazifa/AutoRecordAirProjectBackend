@@ -30,7 +30,7 @@ def generate_payment_receipt_pdf(payment):
     p.drawString(50, height - 150, "Receipt Information")
     
     p.setFont("Helvetica", 11)
-    p.drawString(50, height - 175, f"Receipt No: RCPT-{payment.id.hex[:8].upper()}")
+    p.drawString(50, height - 175, f"Receipt No: {payment.receipt_number or 'RCPT-' + payment.id.hex[:8].upper()}")
     p.drawString(50, height - 190, f"Date Generated: {timezone.now().strftime('%Y-%m-%d %H:%M')}")
     
     # --- Client Details ---

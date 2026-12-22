@@ -10,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from accounts.api.serializers import RoleSerializer
 from accounts.models import Role
+from core.constants.roles import CLIENT
 
 
 class RoleViewSet(viewsets.ReadOnlyModelViewSet):
@@ -19,7 +20,8 @@ class RoleViewSet(viewsets.ReadOnlyModelViewSet):
     
     What each role may do is edited in Settings via /permissions/roles/.
     """
-    queryset = Role.objects.all()
+    # Staff roles only; client logins are made on the client's page.
+    queryset = Role.objects.exclude(name=CLIENT)
     serializer_class = RoleSerializer
     permission_classes = [IsAuthenticated]
 
