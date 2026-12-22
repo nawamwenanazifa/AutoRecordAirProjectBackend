@@ -19,7 +19,7 @@ def list_programs(*, filters=None):
         approval_status  — ApprovalStatus value
         frequency        — Frequency value
     """
-    qs = Program.objects.select_related("category", "approved_by")
+    qs = Program.objects.select_related("category", "department", "producer", "presenter", "approved_by")
 
     if not filters:
         return qs

@@ -38,20 +38,22 @@ def airtime_utilization(*, start, end):
     Airtime is available 24/7 for this calculation; the caller may
     later add an operating-hours window and adjust the denominator.
     """
-    total_minutes = (
-        AirtimeSlot.objects
-        .filter(scheduled_start__gte=start, scheduled_end__lte=end)
-        .aggregate(
-            total=Count("id"),
-        )
-    )
     slots = AirtimeSlot.objects.filter(
         scheduled_start__gte=start, scheduled_end__lte=end,
     )
-    total_scheduled_minutes = 0
-    for slot in slots.only("scheduled_start", "scheduled_end").iterator():
-        delta = slot.scheduled_end - slot.scheduled_start
-        total_scheduled_minutes += int(delta.total_seconds() // 60)
+    by_program = {}
+    for name, starts, ends, aired_at in slots.values_list(
+        "program__name", "scheduled_start", "scheduled_end", "completion_logged_at",
+    ):
+        row = by_program.setdefault(name, {"program": name, "slots": 0, "scheduled": 0, "aired": 0})
+        seconds = (ends - starts).total_seconds()
+        row["slots"] += 1
+        row["scheduled"] += seconds
+        if aired_at:
+            row["aired"] += seconds
+    scheduled = sum(r["scheduled"] for r in by_program.values())
+    aired = sum(r["aired"] for r in by_program.values())
+    total_scheduled_minutes = int(scheduled // 60)
 
     period_minutes = int((end - start).total_seconds() // 60)
 
@@ -62,7 +64,17 @@ def airtime_utilization(*, start, end):
             round(100 * total_scheduled_minutes / period_minutes, 2)
             if period_minutes else 0
         ),
-        "slot_count": slots.count(),
+        "aired_minutes": int(aired // 60),
+        "slot_count": sum(r["slots"] for r in by_program.values()),
+        "by_program": [
+            {
+                "program": r["program"], "slot_count": r["slots"],
+                # One decimal: adverts often run for seconds.
+                "scheduled_minutes": round(r["scheduled"] / 60, 1),
+                "aired_minutes": round(r["aired"] / 60, 1),
+            }
+            for r in sorted(by_program.values(), key=lambda r: -r["scheduled"])
+        ],
     }
 
 

@@ -1,6 +1,7 @@
 """finance/api/serializers/invoice_serializers.py"""
 from rest_framework import serializers
 
+from accounts.models import Department
 from finance.models import Invoice
 
 
@@ -25,6 +26,8 @@ class InvoiceListSerializer(serializers.ModelSerializer):
 
 class InvoiceDetailSerializer(serializers.ModelSerializer):
     client_display = serializers.CharField(source="client.display_name", read_only=True)
+    program_name = serializers.CharField(source="program.name", read_only=True, default="")
+    department_name = serializers.CharField(source="department.name", read_only=True, default="")
     issued_by_name = serializers.CharField(
         source="issued_by.get_full_name", read_only=True,
     )
@@ -75,7 +78,8 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
             "id", "reference_number",
             "client", "client_display",
             "category", "category_display", "description",
-            "program",
+            "program", "program_name",
+            "department", "department_name",
             "amount", "currency",
             "period_start", "period_end",
             "status", "status_display",
@@ -106,6 +110,9 @@ class InvoiceCreateSerializer(serializers.Serializer):
     due_at = serializers.DateField(required=False, allow_null=True)
     description = serializers.CharField(required=False, allow_blank=True)
     program = serializers.UUIDField(required=False, allow_null=True)
+    department = serializers.PrimaryKeyRelatedField(
+        queryset=Department.objects.all(), required=False, allow_null=True,
+    )
     enrollment = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):

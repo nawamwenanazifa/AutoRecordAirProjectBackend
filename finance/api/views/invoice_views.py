@@ -85,6 +85,7 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
             description=data.get("description", ""),
             actor=request.user,
             program_id=program_id,
+            department_id=data["department"].pk if data.get("department") else None,
         )
 
         # 2. Link the invoice to the enrollment. The enrollment's status is

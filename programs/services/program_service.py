@@ -117,4 +117,26 @@ def reject_program(*, program_id, actor, reason):
     return program
 
 
-__all__ = ["approve_program", "reject_program"]
+def audit_program_updated(*, program, before, actor):
+    """Record which fields of a program changed, with old and new values.
+
+    ``before`` maps each edited field to its value before the save.
+    Saving without a change records nothing.
+    """
+    changes = {
+        field: f"{'-' if old in (None, '') else old} -> {'-' if new in (None, '') else new}"
+        for field, old in before.items()
+        if (new := getattr(program, field)) != old
+    }
+    if not changes:
+        return
+    record_audit_log(
+        actor=actor,
+        action="program.updated",
+        entity="programs.Program",
+        entity_id=program.pk,
+        extra={"program": program.name, "changes": changes},
+    )
+
+
+__all__ = ["approve_program", "audit_program_updated", "reject_program"]

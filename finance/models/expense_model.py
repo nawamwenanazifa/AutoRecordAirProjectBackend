@@ -3,6 +3,7 @@ from django.conf import settings
 from django.db import models
 
 from accounts.models import Department
+from core.constants.choices import PaymentMethod
 from core.models import BaseModel
 from finance.constants import ExpenseCategory
 from finance.managers.expense_manager import (
@@ -28,6 +29,11 @@ class Expense(BaseModel):
     # --- Money --------------------------------------------------------------
     amount = models.DecimalField(max_digits=14, decimal_places=2)
     currency = models.CharField(max_length=3, default="UGX")
+    # How it was paid out. Drives the cash and bank columns of the cashbook.
+    payment_method = models.CharField(
+        max_length=20, choices=PaymentMethod.choices, blank=True, default="",
+        help_text="Empty on expenses recorded before this was asked for.",
+    )
 
     # --- When & where -------------------------------------------------------
     incurred_on = models.DateField(db_index=True)

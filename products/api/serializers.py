@@ -9,6 +9,13 @@ class ProductSerializer(serializers.ModelSerializer):
         read_only=True,
         allow_null=True,
     )
+    # The program's category (News, Sports...), so a client can pick by it.
+    program_category = serializers.UUIDField(
+        source="program.category_id", read_only=True, allow_null=True, default=None,
+    )
+    program_category_name = serializers.CharField(
+        source="program.category.name", read_only=True, allow_null=True, default=None,
+    )
     category_display = serializers.CharField(
         source="get_category_display",
         read_only=True,
@@ -26,6 +33,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "name",
             "program",
             "program_name",
+            "program_category",
+            "program_category_name",
             "category",
             "category_display",
             "default_price",

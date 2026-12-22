@@ -30,6 +30,7 @@ from accounts.services.sign_in_security import (
 from accounts.api.token_cookie import clear_refresh_cookie, move_refresh_to_cookie, refresh_from_request
 from accounts.services import two_factor
 from core.exceptions import AuthenticationError
+from core.middleware import log_staff_activity
 from hr.services import clock_in_on_login, clock_out_on_logout
 
 User = get_user_model()
@@ -69,13 +70,14 @@ class LoginSerializer(TokenObtainPairSerializer):
         clear_sign_in_failures(username)
         if two_factor.two_factor_enabled(self.user):
             return {"two_factor_required": True, "challenge": two_factor.make_challenge(self.user)}
-        return sign_in(self.user)
+        return sign_in(self.user, self.context["request"])
 
 
-def sign_in(user):
+def sign_in(user, request):
     """A completed sign-in: tokens, and staff are clocked in."""
     tokens = issue_tokens(user)
     clock_in_on_login(user)
+    log_staff_activity(request, user, "Signed in")
     return tokens
 
 
@@ -116,7 +118,7 @@ class TwoFactorLoginView(APIView):
                 raise _locked_error(lockout_minutes_left(user.username))
             raise AuthenticationError(message="That code is not right. Try the newest code.", code="TWO_FACTOR_CODE_WRONG")
         clear_sign_in_failures(user.username)
-        return move_refresh_to_cookie(Response(sign_in(user), status=status.HTTP_200_OK))
+        return move_refresh_to_cookie(Response(sign_in(user, request), status=status.HTTP_200_OK))
 
 
 class _AuthThrottled:
@@ -159,6 +161,8 @@ class LogoutView(_TokenThrottled, TokenBlacklistView):
         token = refresh_from_request(request)
         user = self._session_user(token)
         att = clock_out_on_logout(user) if user is not None else None
+        if user is not None:
+            log_staff_activity(request, user, "Signed out")
         if token:
             serializer = self.get_serializer(data={"refresh": token})
             try:

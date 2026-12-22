@@ -1,6 +1,7 @@
 """programs/api/serializers/presenter_assignment_serializers.py"""
 from rest_framework import serializers
 
+from accounts.models import User
 from programs.models import PresenterAssignment
 
 
@@ -23,5 +24,7 @@ class PresenterAssignmentSerializer(serializers.ModelSerializer):
 class PresenterAssignmentCreateSerializer(serializers.Serializer):
     """Input for assign_presenter service."""
     program = serializers.UUIDField()
-    presenter = serializers.UUIDField()
+    presenter = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(is_active_staff=True),
+    )
     is_primary = serializers.BooleanField(required=False, default=False)

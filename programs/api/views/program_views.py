@@ -7,6 +7,7 @@ Program CRUD + approval workflow (§2.B).
 Approval actions (approve / reject) call the service layer, which
 enforces the state-transition rules and writes the audit trail.
 """
+from django.db import transaction
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -27,6 +28,7 @@ from programs.api.serializers import (
 from programs.models import Program
 from programs.selectors import list_programs
 from programs.services import approve_program, reject_program
+from programs.services.program_service import audit_program_updated
 
 
 class ProgramViewSet(viewsets.ModelViewSet):
@@ -54,6 +56,11 @@ class ProgramViewSet(viewsets.ModelViewSet):
         if self.action in {"approve", "reject"}:
             return [CanApproveProgram()]
         return [IsAuthenticated()]
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        before = {field: getattr(serializer.instance, field) for field in serializer.validated_data}
+        audit_program_updated(program=serializer.save(), before=before, actor=self.request.user)
 
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):

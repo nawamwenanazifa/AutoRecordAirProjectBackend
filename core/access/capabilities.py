@@ -157,6 +157,8 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("enrollment.delete", "Products & orders", "Delete an order", EXECUTIVE),
 
     # --- Reports and logs (§2.C, §5) ----------------------------------------
+    _c("reports.analytics", "Reports & logs", "Reports and analytics: airtime, presenters, departments, revenue trends",
+       [FINANCE_VIEWERS, PROGRAMS_DIRECTOR]),
     _c("reports.financial", "Reports & logs", "Financial reports", FINANCE_VIEWERS),
     _c("reports.receivables", "Reports & logs", "Receivables report: what clients owe, aged", FINANCE_VIEWERS),
     _c("reports.payables", "Reports & logs", "Payables report: what the station owes, aged", FINANCE_VIEWERS),

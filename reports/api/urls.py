@@ -7,6 +7,7 @@ Three report groups:
     /api/v1/reports/operational/...     — airtime, presenters, depts
     /api/v1/reports/financial/...       — revenue, clients, methods
     /api/v1/reports/requisitions/...    — workflow metrics
+    /api/v1/reports/analytics/          — operational and financial analytics (§2.F)
     /api/v1/reports/receivables/        — aged debtors
     /api/v1/reports/payables/           — what the station owes
     /api/v1/reports/dashboard/          — role dashboards (cut to capabilities)
@@ -20,6 +21,7 @@ from reports.api.views import (
     RequisitionReportsViewSet,
 )
 from reports.api.views.ledger_views import PayablesReportView, ReceivablesReportView
+from reports.api.views.analytics_views import AnalyticsView
 from reports.api.views.dashboard_views import DashboardOverviewView
 from reports.api.views.operational_views import DashboardStatsView, DashboardAnalyticsView
 
@@ -30,6 +32,7 @@ router.register("requisitions", RequisitionReportsViewSet, basename="report-requ
 
 urlpatterns = [
     path("", include(router.urls)),
+    path("analytics/", AnalyticsView.as_view(), name="report-analytics"),
     path("dashboard/", DashboardOverviewView.as_view(), name="dashboard-overview"),
     path("dashboard-stats/", DashboardStatsView.as_view(), name="dashboard-stats"),
     path("receivables/", ReceivablesReportView.as_view(), name="report-receivables"),
