@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from rest_framework import generics, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -6,8 +7,8 @@ from rest_framework.response import Response
 from accounts.api.filters import UserFilterSet
 from accounts.api.permissions import CanActivateUsers, CanGrantAccess, CanManageStaff, CanViewPresenterDirectory
 from accounts.api.serializers import MeSerializer, PresenterOptionSerializer, UserSerializer
-from accounts.api.serializers.user_serializers import GrantAccessSerializer, PasswordSerializer
-from accounts.selectors.user_selectors import list_staff
+from accounts.api.serializers.user_serializers import GrantAccessSerializer, PasswordSerializer, SystemUserSerializer
+from accounts.selectors.user_selectors import list_staff, list_system_users
 from core.permissions import AnyOf, Capability
 from accounts.services import (
     grant_system_access,
@@ -62,6 +63,12 @@ class UserViewSet(viewsets.ModelViewSet):
         POST /users/{id}/revoke-access/  {reason}
         POST /users/{id}/set-password/   {password}
 
+    For someone who is a system user from day one (an administrator, for
+    example), both steps in one, saved together or not at all:
+
+        GET  /users/system-users/        everyone who can sign in
+        POST /users/system-users/        employee fields + {username, password, role_id}
+
     all behind staff.grant_access (Director and Admin by default).
     Filter the list with ?has_system_access=true|false.
     """
@@ -101,6 +108,34 @@ class UserViewSet(viewsets.ModelViewSet):
     def _respond(self, user):
         user.refresh_from_db()
         return Response(UserSerializer(user, context=self.get_serializer_context()).data)
+
+    @action(
+        detail=False, methods=["get"], url_path="system-users", permission_classes=[CanGrantAccess],
+        serializer_class=SystemUserSerializer,
+    )
+    def system_users(self, request):
+        """Everyone who can sign in. ?administrator=true gives the system
+        administrators; role, department, is_active and search work too."""
+        page = self.paginate_queryset(self.filter_queryset(list_system_users()))
+        return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    @system_users.mapping.post
+    def create_system_user(self, request):
+        employee = UserSerializer(data=request.data, context=self.get_serializer_context())
+        employee.is_valid(raise_exception=True)
+        login = GrantAccessSerializer(data=request.data)
+        login.is_valid(raise_exception=True)
+        with transaction.atomic():
+            user = employee.save()
+            grant_system_access(
+                user=user, actor=request.user,
+                username=login.validated_data["username"],
+                password=login.validated_data["password"],
+                role=login.validated_data["role_id"],
+                permissions=login.validated_data.get("permissions"),
+            )
+        user = list_system_users().get(pk=user.pk)
+        return Response(self.get_serializer(user).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path="grant-access", permission_classes=[CanGrantAccess])
     def grant_access(self, request, pk=None):

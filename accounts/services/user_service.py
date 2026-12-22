@@ -70,6 +70,20 @@ def register_staff_member(*, actor, data, password=None):
     return user
 
 
+def assert_may_manage_account(*, actor, user):
+    """Director, Admin and superuser accounts control the whole system, so
+    only someone who may change access rights can act on them. Without this,
+    a right such as staff.grant_access given to another role would let its
+    holder reset an administrator's password and sign in as them."""
+    from core.access import user_has_capability
+    from core.constants.roles.protected_roles import PROTECTED_ROLES
+    from core.exceptions import PermissionDenied
+
+    protected = user.is_superuser or bool(user.role_id and user.role.name in PROTECTED_ROLES)
+    if protected and not user_has_capability(actor, "system.manage_permissions"):
+        raise PermissionDenied(message="Only the Director or an Admin can change this account.")
+
+
 def revoke_all_sessions(user):
     """Blacklist every refresh token the user still holds.
 
@@ -112,6 +126,7 @@ def set_user_active(*, user, active, actor, reason=""):
         )
     if user.is_superuser and not actor.is_superuser:
         raise PermissionDenied(message="Only a superuser can change a superuser's status.")
+    assert_may_manage_account(actor=actor, user=user)
     if user.is_active == active and user.is_active_staff == active:
         raise ValidationError(
             message=f"This account is already {'active' if active else 'deactivated'}.",
@@ -252,6 +267,7 @@ def revoke_system_access(*, user, actor, reason=""):
         raise ValidationError(message="You cannot change your own system access.", code="SELF_STATUS_CHANGE")
     if user.is_superuser and not actor.is_superuser:
         raise PermissionDenied(message="Only a superuser can change a superuser's access.")
+    assert_may_manage_account(actor=actor, user=user)
     if not user.has_system_access:
         raise ValidationError(message="This employee has no system access.", code="NO_SYSTEM_ACCESS")
 
@@ -279,6 +295,7 @@ def reset_user_password(*, user, actor, password):
     from core.exceptions import ValidationError
     from core.services.audit import record_audit_log
 
+    assert_may_manage_account(actor=actor, user=user)
     if not user.has_system_access:
         raise ValidationError(message="Give this employee system access first.", code="NO_SYSTEM_ACCESS")
     _validate_password(password, user)

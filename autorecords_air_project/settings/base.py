@@ -268,6 +268,7 @@ REST_FRAMEWORK = {
 }
 
 SIMPLE_JWT = {
+    "UPDATE_LAST_LOGIN": True,  # shown on the System users page
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "ROTATE_REFRESH_TOKENS": True,
