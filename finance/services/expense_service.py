@@ -47,6 +47,7 @@ def record_expense(
     incurred_on,
     actor,
     department_id=None,
+    payment_method="",
 ):
     """Record an expense. Reference is auto-generated (EXP-YYYYMMDD-NNNNNN)."""
     department = _resolve_department(department_id)
@@ -60,6 +61,7 @@ def record_expense(
         paid_to=paid_to,
         amount=amount,
         currency=currency,
+        payment_method=payment_method,
         incurred_on=incurred_on,
         department=department,
         recorded_by=actor,
@@ -92,6 +94,7 @@ def update_expense(
     amount=None,
     incurred_on=None,
     department_id=None,
+    payment_method=None,
 ):
     """Update fields of an existing expense. Only supplied fields change.
 
@@ -109,6 +112,7 @@ def update_expense(
         ("paid_to", paid_to),
         ("amount", amount),
         ("incurred_on", incurred_on),
+        ("payment_method", payment_method),
     ):
         if value is not None and getattr(expense, field) != value:
             setattr(expense, field, value)

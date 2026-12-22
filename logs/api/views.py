@@ -9,7 +9,7 @@ from rest_framework import viewsets
 from rest_framework.decorators import action
 
 from core.models import AuditLog
-from core.permissions import Capability
+from core.permissions import AnyOf, Capability
 from core.services.audit import record_audit_log
 from logs.api.serializers import (
     AuditLogSerializer,
@@ -32,13 +32,18 @@ class BroadcastLogViewSet(viewsets.ReadOnlyModelViewSet):
     ordering_fields = ["air_date", "duration_seconds", "created_at"]
 
 
+class CanViewStaffActivity(AnyOf):
+    """The audit desk, or HR following up on its own staff (§2.D)."""
+    permission_classes = [Capability("logs.staff_activity"), Capability("hr.view_activity_logs")]
+
+
 class StaffActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
     Read-only endpoint for the per-request staff activity trail.
     """
     queryset = StaffActivityLog.objects.select_related("user")
     serializer_class = StaffActivityLogSerializer
-    permission_classes = [Capability("logs.staff_activity")]
+    permission_classes = [CanViewStaffActivity]
     filterset_fields = ["user", "action"]
     search_fields = ["action", "details"]
     ordering_fields = ["created_at"]

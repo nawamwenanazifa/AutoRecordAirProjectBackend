@@ -57,6 +57,7 @@ class ExpenseViewSet(viewsets.ReadOnlyModelViewSet):
             currency=data.get("currency", "UGX"),
             incurred_on=data["incurred_on"],
             department_id=data.get("department"),
+            payment_method=data.get("payment_method", ""),
             actor=request.user,
         )
         return Response(
@@ -70,9 +71,8 @@ class ExpenseViewSet(viewsets.ReadOnlyModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        expense = update_expense(
-            expense_id=pk,
-            actor=request.user,
-            **serializer.validated_data,
-        )
+        changes = dict(serializer.validated_data)
+        if "department" in changes:
+            changes["department_id"] = changes.pop("department")
+        expense = update_expense(expense_id=pk, actor=request.user, **changes)
         return Response(ExpenseDetailSerializer(expense).data)

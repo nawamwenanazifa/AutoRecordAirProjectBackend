@@ -23,6 +23,11 @@ class Program(BaseModel):
         ProgramCategory, related_name="programs",
         on_delete=models.PROTECT,
     )
+    # Revenue the program earns is reported under this department (§2.C).
+    department = models.ForeignKey(
+        "accounts.Department", related_name="programs",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
     frequency = models.CharField(max_length=10, choices=Frequency.choices)
     amount = models.DecimalField(
         max_digits=12, decimal_places=2,

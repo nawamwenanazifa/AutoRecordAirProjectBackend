@@ -42,6 +42,7 @@ def issue_invoice(
     description="",
     actor,
     program_id=None,
+    department_id=None,
 ):
     """Create an invoice in ISSUED state.
 
@@ -73,6 +74,7 @@ def issue_invoice(
         category=category,
         description=description,
         program_id=program_id,
+        department_id=department_id,
         amount=amount,
         currency=currency,
         period_start=period_start,

@@ -10,6 +10,7 @@ class ProgramListSerializer(serializers.ModelSerializer):
     approval_status_display = serializers.CharField(
         source="get_approval_status_display", read_only=True,
     )
+    department_name = serializers.CharField(source="department.name", read_only=True, default="")
     producer_name = serializers.CharField(source="producer.get_full_name", read_only=True)
     presenter_name = serializers.CharField(source="presenter.get_full_name", read_only=True)
 
@@ -17,6 +18,7 @@ class ProgramListSerializer(serializers.ModelSerializer):
         model = Program
         fields = [
             "id", "name", "category", "category_name",
+            "department", "department_name",
             "frequency", "amount", "duration_minutes",
             "approval_status", "approval_status_display",
             "producer", "producer_name",
@@ -37,6 +39,7 @@ class ProgramDetailSerializer(serializers.ModelSerializer):
     approval_status_display = serializers.CharField(
         source="get_approval_status_display", read_only=True,
     )
+    department_name = serializers.CharField(source="department.name", read_only=True, default="")
     producer_name = serializers.CharField(source="producer.get_full_name", read_only=True)
     presenter_name = serializers.CharField(source="presenter.get_full_name", read_only=True)
 
@@ -45,6 +48,7 @@ class ProgramDetailSerializer(serializers.ModelSerializer):
         fields = [
             "id", "name",
             "category", "category_name",
+            "department", "department_name",
             "frequency", "amount", "duration_minutes",
             "description",
             "payment_confirmed", "director_approved", "is_cleared",

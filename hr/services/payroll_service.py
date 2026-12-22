@@ -317,6 +317,7 @@ def pay_payroll(*, actor, employee_ids, pay_type, money_source, period=None, pai
         amount=run.total_paid,
         currency=run.currency,
         incurred_on=paid_on,
+        payment_method=run.money_source,
         actor=actor,
     )
     run.save()

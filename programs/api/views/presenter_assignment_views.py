@@ -10,7 +10,6 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.models import User
 from programs.api.filters import PresenterAssignmentFilter
 from programs.api.permissions import CanUpdateProgram
 from programs.api.serializers import (
@@ -54,10 +53,9 @@ class PresenterAssignmentViewSet(viewsets.ReadOnlyModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        presenter = User.objects.get(pk=data["presenter"])
         assignment = assign_presenter(
             program_id=data["program"],
-            presenter=presenter,
+            presenter=data["presenter"],
             actor=request.user,
             is_primary=data.get("is_primary", False),
         )

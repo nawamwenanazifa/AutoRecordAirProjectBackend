@@ -8,7 +8,6 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from accounts.models import Department
 from finance.api.filters import BudgetFilter
 from finance.api.permissions import CanAuthorizeFinance, CanRecordFinance, CanViewFinance
 from finance.api.serializers import (
@@ -49,17 +48,13 @@ class BudgetViewSet(viewsets.ReadOnlyModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        department = None
-        if data.get("department"):
-            department = Department.objects.get(pk=data["department"])
-
         budget = create_budget(
             name=data["name"],
             amount=data["amount"],
             currency=data.get("currency", "UGX"),
             period_start=data["period_start"],
             period_end=data["period_end"],
-            department=department,
+            department_id=data["department"].pk if data.get("department") else None,
             notes=data.get("notes", ""),
             actor=request.user,
         )

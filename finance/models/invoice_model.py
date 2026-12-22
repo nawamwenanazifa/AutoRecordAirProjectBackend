@@ -9,6 +9,7 @@ requested airtime date.
 from django.conf import settings
 from django.db import models
 
+from accounts.models import Department
 from clients.models import Client
 from core.models import BaseModel
 from finance.constants import InvoiceStatus, RevenueCategory
@@ -44,6 +45,12 @@ class Invoice(BaseModel):
     # invoice for its own program.
     program = models.ForeignKey(
         "programs.Program", related_name="invoices",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    # Optional: the department that earned this money, for "revenue by
+    # department" (§2.C). When empty, the program's department is used.
+    department = models.ForeignKey(
+        Department, related_name="invoices",
         null=True, blank=True, on_delete=models.SET_NULL,
     )
 

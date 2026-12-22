@@ -1,11 +1,13 @@
 """finance/api/serializers/expense_serializers.py"""
 from rest_framework import serializers
 
+from core.constants.choices import PaymentMethod
 from finance.models import Expense
 
 
 class ExpenseListSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source="get_category_display", read_only=True)
+    payment_method_display = serializers.CharField(source="get_payment_method_display", read_only=True)
     department_name = serializers.CharField(
         source="department.name", read_only=True, default="",
     )
@@ -17,6 +19,7 @@ class ExpenseListSerializer(serializers.ModelSerializer):
             "category", "category_display",
             "description", "paid_to",
             "amount", "currency",
+            "payment_method", "payment_method_display",
             "incurred_on",
             "department", "department_name",
             "created_at",
@@ -25,6 +28,7 @@ class ExpenseListSerializer(serializers.ModelSerializer):
 
 class ExpenseDetailSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source="get_category_display", read_only=True)
+    payment_method_display = serializers.CharField(source="get_payment_method_display", read_only=True)
     department_name = serializers.CharField(
         source="department.name", read_only=True, default="",
     )
@@ -39,6 +43,7 @@ class ExpenseDetailSerializer(serializers.ModelSerializer):
             "category", "category_display",
             "description", "paid_to",
             "amount", "currency",
+            "payment_method", "payment_method_display",
             "incurred_on",
             "department", "department_name",
             "recorded_by", "recorded_by_name",
@@ -58,6 +63,7 @@ class ExpenseCreateSerializer(serializers.Serializer):
     currency = serializers.CharField(required=False, default="UGX")
     incurred_on = serializers.DateField()
     department = serializers.UUIDField(required=False, allow_null=True)
+    payment_method = serializers.ChoiceField(choices=PaymentMethod.choices, required=False)
 
 
 class ExpenseUpdateSerializer(serializers.Serializer):
@@ -68,3 +74,4 @@ class ExpenseUpdateSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, required=False)
     incurred_on = serializers.DateField(required=False)
     department = serializers.UUIDField(required=False, allow_null=True)
+    payment_method = serializers.ChoiceField(choices=PaymentMethod.choices, required=False)

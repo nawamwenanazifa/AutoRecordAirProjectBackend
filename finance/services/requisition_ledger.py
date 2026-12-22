@@ -49,16 +49,28 @@ def committed_total(*, department=None, exclude_pk=None):
     return qs.aggregate(total=Sum("amount_requested"))["total"] or Decimal("0")
 
 
-def budget_remaining(budget, *, exclude_requisition_pk=None):
-    spent = (
-        Expense.objects.filter(
-            department=budget.department,
-            incurred_on__gte=budget.period_start,
-            incurred_on__lte=budget.period_end,
-        ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+def budget_usage(budget, *, exclude_requisition_pk=None):
+    """What a budget has been used for: ``spent``, ``committed``, ``remaining``.
+
+    A budget without a department covers the whole station. Authorized
+    requisitions count as committed only while the budget is running,
+    because that is when they will be paid.
+    """
+    expenses = Expense.objects.filter(
+        incurred_on__gte=budget.period_start, incurred_on__lte=budget.period_end,
     )
-    committed = committed_total(department=budget.department, exclude_pk=exclude_requisition_pk)
-    return budget.amount - spent - committed
+    if budget.department_id:
+        expenses = expenses.filter(department_id=budget.department_id)
+    spent = expenses.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+
+    committed = Decimal("0")
+    if budget.period_start <= timezone.localdate() <= budget.period_end:
+        committed = committed_total(department=budget.department, exclude_pk=exclude_requisition_pk)
+    return {"spent": spent, "committed": committed, "remaining": budget.amount - spent - committed}
+
+
+def budget_remaining(budget, *, exclude_requisition_pk=None):
+    return budget_usage(budget, exclude_requisition_pk=exclude_requisition_pk)["remaining"]
 
 
 def check_requisition_budget(*, requisition, actor):
@@ -124,6 +136,7 @@ def record_requisition_expense(*, requisition, actor):
 
 __all__ = [
     "budget_remaining",
+    "budget_usage",
     "check_requisition_budget",
     "committed_total",
     "record_requisition_expense",

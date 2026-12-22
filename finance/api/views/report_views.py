@@ -6,6 +6,7 @@ from clients.models import Client
 from finance.api.permissions import CanViewFinanceReports, CanViewInvoices
 from django.db.models import Sum
 
+from core.utils.periods import parse_period
 from finance.services.reporting_service import FinancialReportingService
 from finance.models import Expense
 
@@ -30,7 +31,8 @@ class IncomeStatementView(APIView):
     permission_classes = [CanViewFinanceReports]
     
     def get(self, request):
-        return Response(FinancialReportingService.get_income_statement())
+        start, end = parse_period(request)
+        return Response(FinancialReportingService.get_income_statement(start=start, end=end))
 
 
 class ExpenseSummaryView(APIView):

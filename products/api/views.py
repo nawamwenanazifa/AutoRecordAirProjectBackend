@@ -40,7 +40,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     (Advertisements, DJ Mentions, Announcements).
     """
 
-    queryset = Product.objects.all()
+    queryset = Product.objects.select_related("program__category")
     serializer_class = ProductSerializer
     filterset_fields = ["category", "is_active"]
     search_fields = ["name", "description"]

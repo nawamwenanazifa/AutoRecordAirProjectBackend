@@ -3,7 +3,6 @@ from rest_framework.routers import SimpleRouter
 
 from programs.api.cashier_stats import CashierStatsView
 from programs.api.clearance import ApproveProgramView
-from programs.api.reports import FinancialReportsView
 from programs.api.views import (
     AirtimeSlotViewSet,
     PresenterAssignmentViewSet,
@@ -23,5 +22,4 @@ router.register("", ProgramViewSet, basename="program")
 urlpatterns = [
     path("reports/cashier-stats/", CashierStatsView.as_view(), name="cashier-stats"),
     path("", include(router.urls)),
-    path("reports/financial-summary/", FinancialReportsView.as_view(), name="financial-summary"),
 ]
