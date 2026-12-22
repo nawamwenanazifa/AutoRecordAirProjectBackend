@@ -3,6 +3,8 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from core.migration_leftovers import set_aside
+
 
 class Migration(migrations.Migration):
 
@@ -12,6 +14,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        set_aside(
+            columns=[
+                ("accounts_user", "client_id"),
+            ],
+        ),
         migrations.AddField(
             model_name="user",
             name="client",

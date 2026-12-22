@@ -4,6 +4,8 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
+from core.migration_leftovers import set_aside
+
 
 class Migration(migrations.Migration):
 
@@ -13,6 +15,14 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        set_aside(
+            columns=[
+                ("requisitions_requisition", "extra_approved_at"),
+                ("requisitions_requisition", "extra_approver_id"),
+                ("requisitions_requisition", "payment_method"),
+            ],
+            tables=["requisitions_requisitionsettings"],
+        ),
         migrations.AddField(
             model_name="requisition",
             name="extra_approved_at",
