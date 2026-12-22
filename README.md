@@ -40,6 +40,8 @@ step: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Backups and restore:
 [docs/BACKUPS.md](docs/BACKUPS.md). Personal data, retention and the
 Data Protection and Privacy Act: [docs/DATA_PROTECTION.md](docs/DATA_PROTECTION.md).
 
+Creating users and system administrators: [docs/USERS.md](docs/USERS.md).
+
 Production settings (`autorecords_air_project.settings.production`)
 refuse to start without `SECRET_KEY`, `ALLOWED_HOSTS`, `DATABASE_URL`
 and an exact `CORS_ALLOWED_ORIGINS`; see `.env.example`.

@@ -53,6 +53,9 @@ docker compose exec api python manage.py createsuperuser
 They sign in at `https://YOUR-DOMAIN/` and are asked to set up two-step
 sign-in straight away.
 
+Then create everyone else, the system administrators included: see
+[USERS.md](USERS.md).
+
 Emails and SMS are set up in `.env` too: see [MESSAGING.md](MESSAGING.md).
 
 ## Updating to a new version
