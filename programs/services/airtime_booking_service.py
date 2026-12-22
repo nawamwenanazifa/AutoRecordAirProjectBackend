@@ -23,6 +23,8 @@ from programs.models import AirtimeBooking, AirtimeSlot
 from programs.services.airtime_slot_service import (
     _assert_payment_confirmed,
     _primary_presenter_for,
+    explain_payment_block,
+    is_late_order_paid,
     mark_enrollment_scheduled,
     resolve_schedulable,
 )
@@ -81,7 +83,35 @@ def _assert_presenter_free(windows, presenter):
         ))
 
 
-def _assert_every_day_paid(windows, *, client, program):
+def _airings_ordered(enrollment):
+    dates = airing_dates(
+        frequency=enrollment.frequency,
+        period_start=enrollment.booking_start,
+        period_end=enrollment.booking_end,
+    )
+    return len(dates) * len(set(enrollment.times))
+
+
+def _assert_order_can_move(windows, enrollment):
+    """A paid order whose dates have passed may use new ones, but only
+    future ones, and only for as many airings as were ordered."""
+    past = [start for start, _ in windows if start < timezone.now()]
+    if past:
+        raise ValidationError(message=(
+            f"These airings are already in the past: {_describe(past)}. Choose new dates or times."
+        ))
+    ordered = _airings_ordered(enrollment)
+    left = max(ordered - enrollment.airtime_slots.filter(is_deleted=False).count(), 0)
+    if len(windows) > left:
+        raise ValidationError(message=(
+            f"This order paid for {ordered} airings and has {left} left to schedule, "
+            f"but this would schedule {len(windows)}. Choose fewer dates or times."
+        ))
+
+
+def _check_payment(windows, *, client, program, enrollment):
+    """Every date must be paid for. Returns True if they are only covered
+    because a paid order is moving to new dates."""
     unpaid, checked = [], {}
     for start, _ in windows:
         day = timezone.localtime(start).date()
@@ -95,11 +125,15 @@ def _assert_every_day_paid(windows, *, client, program):
                 checked[day] = False
         if not checked[day]:
             unpaid.append(start)
+    if unpaid and is_late_order_paid(enrollment=enrollment, program=program):
+        _assert_order_can_move(windows, enrollment)
+        return True
     if unpaid:
         raise PaymentGateNotSatisfied(message=(
-            "No fully paid invoice covers these airings: "
-            f"{_describe(unpaid)}. Nothing was scheduled."
-        ))
+            f"{explain_payment_block(client=client, program=program, enrollment=enrollment)} "
+            f"These airings are not paid for: {_describe(unpaid)}. Nothing was scheduled."
+        ).strip())
+    return False
 
 
 @transaction.atomic
@@ -158,7 +192,7 @@ def book_airtime(
                 ))
             windows.append((start, start + length))
 
-    _assert_every_day_paid(windows, client=client, program=program)
+    moved = _check_payment(windows, client=client, program=program, enrollment=enrollment)
     presenter = presenter or _primary_presenter_for(program)
     _assert_presenter_free(windows, presenter)
 
@@ -212,6 +246,22 @@ def book_airtime(
             "airings": count,
         },
     )
+    if moved:
+        record_audit_log(
+            actor=actor,
+            action="airtime_booking.paid_order_moved",
+            entity="programs.AirtimeBooking",
+            entity_id=booking.pk,
+            extra={
+                "enrollment_id": enrollment.pk,
+                "invoice": enrollment.invoice.reference_number,
+                "paid_from": enrollment.invoice.period_start.isoformat(),
+                "paid_to": enrollment.invoice.period_end.isoformat(),
+                "new_from": period_start.isoformat(),
+                "new_to": period_end.isoformat(),
+                "airings": count,
+            },
+        )
     mark_enrollment_scheduled(enrollment, actor=actor)
     return booking
 

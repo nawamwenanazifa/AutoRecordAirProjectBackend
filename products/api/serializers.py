@@ -96,6 +96,11 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         source="confirmed_by.get_full_name",
         read_only=True,
     )
+    # What the scheduler needs to know about payment for this order.
+    invoice_reference = serializers.CharField(source="invoice.reference_number", read_only=True, default=None)
+    invoice_status = serializers.CharField(source="invoice.status", read_only=True, default=None)
+    invoice_period_start = serializers.DateField(source="invoice.period_start", read_only=True, default=None)
+    invoice_period_end = serializers.DateField(source="invoice.period_end", read_only=True, default=None)
     purchase_order_id = serializers.UUIDField(
         source="purchase_order.id", read_only=True, allow_null=True
     )
@@ -127,6 +132,10 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "status_display",
             "source",
             "invoice",
+            "invoice_reference",
+            "invoice_status",
+            "invoice_period_start",
+            "invoice_period_end",
             "notes",
             "serial_number",
             "created_at",
