@@ -4,6 +4,7 @@ import json
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from django_filters import rest_framework as filters
 from rest_framework import viewsets
 from rest_framework.decorators import action
 
@@ -43,13 +44,22 @@ class StaffActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     ordering_fields = ["created_at"]
 
 
+class AuditLogFilterSet(filters.FilterSet):
+    # Part of the name is enough: "client" finds "clients.Client".
+    entity = filters.CharFilter(field_name="entity", lookup_expr="icontains")
+
+    class Meta:
+        model = AuditLog
+        fields = ["action", "entity", "entity_id", "actor"]
+
+
 class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
     GET /api/v1/logs/audit/ — the append-only business audit trail.
 
     Query parameters: action, entity, entity_id, actor (user id),
     date_from / date_to (YYYY-MM-DD), search (free text over action,
-    entity and actor name).
+    entity, actor name and details). entity matches part of the name.
 
     GET /api/v1/logs/audit/export/ — the same filters, as a CSV file
     (at most EXPORT_LIMIT rows, newest first). Each export is itself
@@ -58,8 +68,9 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     EXPORT_LIMIT = 50_000
     serializer_class = AuditLogSerializer
     permission_classes = [Capability("logs.audit")]
-    filterset_fields = ["action", "entity", "entity_id", "actor"]
-    search_fields = ["action", "entity", "entity_id", "actor_repr"]
+    filterset_class = AuditLogFilterSet
+    # extra: so a client can be found by name or code.
+    search_fields = ["action", "entity", "entity_id", "actor_repr", "extra"]
     ordering_fields = ["created_at", "action", "entity"]
 
     def get_queryset(self):
