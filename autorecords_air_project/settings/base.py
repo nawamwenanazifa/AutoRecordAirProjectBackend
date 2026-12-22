@@ -59,6 +59,10 @@ EGOSMS_USERNAME = env("EGOSMS_USERNAME", default="")
 EGOSMS_PASSWORD = env("EGOSMS_PASSWORD", default="")
 EGOSMS_SENDER_ID = env("EGOSMS_SENDER_ID", default="")
 EGOSMS_API_URL = env("EGOSMS_API_URL", default="")
+# 0 is the most urgent, 4 is "send later". Receipts should go at once.
+EGOSMS_PRIORITY = env.int("EGOSMS_PRIORITY", default=0)
+# True sends to the EgoSMS test platform (comms-test.pahappa.net): no real texts.
+EGOSMS_SANDBOX = env.bool("EGOSMS_SANDBOX", default=False)
 TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID", default="")
 TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN", default="")
 TWILIO_FROM = env("TWILIO_FROM", default="")

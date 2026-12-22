@@ -1,21 +1,26 @@
-"""EgoSMS (Pahappa, Uganda) — the JSON API.
+"""EgoSMS (Pahappa Comms, Uganda) — the JSON API.
+
+Docs: https://developers.pahappa.com/docs/sending-sms/api-specs-and-usage/
 
 Settings::
 
     SMS_BACKEND=outbox.sms_backends.egosms.EgoSmsBackend
-    EGOSMS_USERNAME=...        your EgoSMS login
-    EGOSMS_PASSWORD=...        your EgoSMS password
-    EGOSMS_SENDER_ID=...       up to 11 characters, e.g. BusogaOne
-    EGOSMS_API_URL=            optional; defaults to the live JSON endpoint
+    EGOSMS_USERNAME=...        API username (Comms > Settings > API Settings),
+    EGOSMS_PASSWORD=...        API password  — not your website login
+    EGOSMS_SENDER_ID=...       a sender ID set up on your account; empty = EgoSMS
+    EGOSMS_PRIORITY=0          0 (most urgent) ... 4 (send later)
+    EGOSMS_SANDBOX=False       True sends to the test platform (no real texts)
+    EGOSMS_API_URL=            optional override of the endpoint
 
-Request::
+Request (POST, JSON)::
 
     {"method": "SendSms",
      "userdata": {"username": "...", "password": "..."},
-     "msgdata": [{"number": "256772123456", "message": "...", "senderid": "..."}]}
+     "msgdata": [{"number": "256772123456", "message": "...",
+                  "senderid": "...", "priority": "0"}]}
 
-Reply: ``{"Status": "OK", "Cost": "35", "MsgFollowUpUniqueCode": "..."}``
-or ``{"Status": "Failed", "Message": "..."}``.
+Reply, always HTTP 200: ``{"Status": "OK", "Cost": 35, "MsgFollowUpUniqueCode": "..."}``
+or ``{"Status": "Failed", "Message": "Wrong Username or Password."}``.
 """
 import json
 import urllib.request
@@ -24,7 +29,15 @@ from django.conf import settings
 
 from outbox.sms_backends import BaseSmsBackend, SendResult
 
-LIVE_URL = "https://www.egosms.co/api/v1/json/"
+LIVE_URL = "https://comms.egosms.co/api/v1/json/"
+SANDBOX_URL = "https://comms-test.pahappa.net/api/v1/json/"
+
+
+def api_url():
+    custom = getattr(settings, "EGOSMS_API_URL", "") or ""
+    if custom:
+        return custom
+    return SANDBOX_URL if getattr(settings, "EGOSMS_SANDBOX", False) else LIVE_URL
 
 
 class EgoSmsBackend(BaseSmsBackend):
@@ -35,17 +48,22 @@ class EgoSmsBackend(BaseSmsBackend):
         password = getattr(settings, "EGOSMS_PASSWORD", "")
         if not (username and password):
             return SendResult(ok=False, error="EgoSMS is not set up: EGOSMS_USERNAME and EGOSMS_PASSWORD are empty.")
+        message = {
+            # International form without "+" or "00", e.g. 256772123456.
+            "number": to.lstrip("+"),
+            "message": body,
+            "priority": str(getattr(settings, "EGOSMS_PRIORITY", 0)),
+        }
+        sender = (getattr(settings, "EGOSMS_SENDER_ID", "") or "").strip()
+        if sender:
+            message["senderid"] = sender
         payload = {
             "method": "SendSms",
             "userdata": {"username": username, "password": password},
-            "msgdata": [{
-                "number": to.lstrip("+"),
-                "message": body,
-                "senderid": (getattr(settings, "EGOSMS_SENDER_ID", "") or "")[:11],
-            }],
+            "msgdata": [message],
         }
         request = urllib.request.Request(
-            getattr(settings, "EGOSMS_API_URL", "") or LIVE_URL,
+            api_url(),
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
