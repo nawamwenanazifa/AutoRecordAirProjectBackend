@@ -97,6 +97,7 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         read_only=True,
     )
     # What the scheduler needs to know about payment for this order.
+    airtime_paid = serializers.BooleanField(read_only=True, default=None)
     invoice_reference = serializers.CharField(source="invoice.reference_number", read_only=True, default=None)
     invoice_status = serializers.CharField(source="invoice.status", read_only=True, default=None)
     invoice_period_start = serializers.DateField(source="invoice.period_start", read_only=True, default=None)
@@ -132,6 +133,7 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "status_display",
             "source",
             "invoice",
+            "airtime_paid",
             "invoice_reference",
             "invoice_status",
             "invoice_period_start",

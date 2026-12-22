@@ -327,3 +327,81 @@ def test_slot_list_queries_do_not_grow(world):
     before = [queries(v) for v in viewers]
     api.post(BOOK, _payload(world), format="json")
     assert [queries(v) for v in viewers] == before
+
+
+# --- only paid work is offered to the scheduler ------------------------------
+
+PAID_AIRTIME = "/api/v1/finance/invoices/paid-airtime/"
+ORDERS = "/api/v1/products/enrollments/"
+
+
+def test_paid_airtime_lists_only_clients_who_can_be_scheduled(world):
+    people, client, program, order, start = world
+    unpaid, part = ClientFactory(), ClientFactory()
+    make_invoice(unpaid)
+    pay(make_invoice(part), "40000.00", recorder=people["reception"], confirmer=people["finance"])
+    past = ClientFactory()
+    pay(make_invoice(past, days=(-9, -2)), "100000.00", recorder=people["reception"], confirmer=people["finance"])
+
+    rows = _api(people["programs_director"]).get(PAID_AIRTIME).data
+    assert [r["id"] for r in rows] == [str(client.pk)]
+    assert rows[0]["orders_waiting"] == 1
+    assert rows[0]["paid"][0]["program"] is None
+    assert "amount" not in str(rows)
+    assert _api(people["presenter"]).get(PAID_AIRTIME).status_code == 403
+
+
+def test_refunded_invoice_is_not_paid_airtime(world):
+    from finance.models import Invoice, Payment, Refund, RefundStatus
+
+    people, client, *_ = world
+    assert Invoice.objects.fully_paid().count() == 1
+    Refund.objects.create(
+        payment=Payment.objects.get(), amount=Decimal("1.00"), reason="x",
+        status=RefundStatus.PROCESSED, requested_by=people["finance"],
+    )
+    assert not Invoice.objects.fully_paid().exists()
+    assert _api(people["programs_director"]).get(PAID_AIRTIME).data == []
+
+
+def test_queue_separates_paid_orders(world):
+    people, client, program, order, start = world
+    api = _api(people["programs_director"])
+
+    def ids(paid):
+        rows = api.get(ORDERS, {"status": "ready_for_scheduling", "airtime_paid": paid}).data["results"]
+        return [r["id"] for r in rows]
+
+    # The client's general invoice pays for it.
+    assert ids("true") == [str(order.pk)] and ids("false") == []
+    # Once that invoice belongs to another order, it no longer does.
+    general = client.invoices.get()
+    other = Enrollment.objects.create(
+        client=client, product=order.product, booking_start=start, booking_end=start,
+        times=["09:00"], status=EnrollmentStatus.READY_FOR_SCHEDULING, invoice=general,
+    )
+    assert ids("true") == [str(other.pk)] and ids("false") == [str(order.pk)]
+    todo = {t["key"]: t["count"] for t in api.get("/api/v1/reports/dashboard/").json()["todos"]}
+    assert todo["enrollments_schedule"] == 1
+
+
+def test_unpaid_order_cannot_be_released_for_scheduling(world):
+    people, client, program, order, start = world
+    api = _api(people["programs_director"])
+    general = client.invoices.get()
+    invoice = make_invoice(client)
+    Enrollment.objects.filter(pk=order.pk).update(status=EnrollmentStatus.CONFIRMED, invoice=invoice)
+    client.invoices.filter(pk=general.pk).update(status="cancelled")
+    url = f"{ORDERS}{order.pk}/"
+    calls = [
+        lambda: api.patch(url, {"status": "ready_for_scheduling"}, format="json"),
+        lambda: api.post(f"{url}ready_for_scheduling/", {}, format="json"),
+    ]
+    for call in calls:
+        r = call()
+        assert r.status_code == 409 and "not fully paid" in r.data["error"]
+
+    pay(invoice, "100000.00", recorder=people["reception"], confirmer=people["finance"])
+    for call in calls:
+        assert call().status_code == 200
+        Enrollment.objects.filter(pk=order.pk).update(status=EnrollmentStatus.CONFIRMED)
