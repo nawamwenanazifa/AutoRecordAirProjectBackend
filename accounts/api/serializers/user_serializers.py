@@ -27,6 +27,7 @@ from accounts.models import Company, Department, Role
 from accounts.services import register_staff_member
 from hr.models import EmployeeType
 from core.access import user_has_capability
+from core.constants.roles import CLIENT
 from core.constants.roles.protected_roles import PROTECTED_ROLES
 
 User = get_user_model()
@@ -42,7 +43,7 @@ class UserSerializer(serializers.ModelSerializer):
     department = DepartmentSerializer(read_only=True)
 
     role_id = serializers.PrimaryKeyRelatedField(
-        source="role", queryset=Role.objects.all(),
+        source="role", queryset=Role.objects.exclude(name=CLIENT),
         write_only=True, required=False, allow_null=True,
     )
     department_id = serializers.PrimaryKeyRelatedField(
@@ -139,7 +140,7 @@ class UserSerializer(serializers.ModelSerializer):
 class GrantAccessSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
     password = serializers.CharField(write_only=True, trim_whitespace=False)
-    role_id = serializers.PrimaryKeyRelatedField(queryset=Role.objects.all())
+    role_id = serializers.PrimaryKeyRelatedField(queryset=Role.objects.exclude(name=CLIENT))
     # Optional personal rights on top of the role: {"finance.view": true, ...}
     permissions = serializers.DictField(child=serializers.BooleanField(allow_null=True), required=False)
 
@@ -176,6 +177,8 @@ class MeSerializer(serializers.ModelSerializer):
     # required and not on, the app shows only the set-up screen.
     two_factor_enabled = serializers.SerializerMethodField()
     two_factor_required = serializers.SerializerMethodField()
+    # On a client's own login: the client it belongs to. Null for staff.
+    client = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -185,13 +188,21 @@ class MeSerializer(serializers.ModelSerializer):
             "department", "role",
             "is_active", "is_active_staff", "has_system_access",
             "date_joined", "role_slugs", "permissions",
-            "two_factor_enabled", "two_factor_required",
+            "two_factor_enabled", "two_factor_required", "client",
         ]
         read_only_fields = [
             "id", "username", "employee_id", "department", "role",
             "is_active", "is_active_staff", "has_system_access", "date_joined",
             "role_slugs", "permissions",
         ]
+
+    def get_client(self, obj):
+        from clients.selectors.portal import portal_client
+
+        client = portal_client(obj)
+        return client and {
+            "id": str(client.pk), "client_code": client.client_code, "display_name": client.display_name,
+        }
 
     def get_role_slugs(self, obj):
         return sorted(obj.active_role_slugs)

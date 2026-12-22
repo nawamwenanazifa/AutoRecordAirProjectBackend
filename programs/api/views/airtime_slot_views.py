@@ -21,6 +21,7 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from clients.selectors.portal import is_portal_user, own_records
 from core.access import user_has_capability
 from programs.api.filters import AirtimeSlotFilter
 from programs.api.permissions import (
@@ -59,8 +60,8 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
         qs = super().get_queryset()
         
         # 1. Client portal users
-        if user.role and user.role.name == "client" and user.client:
-            return qs.filter(client=user.client)
+        if is_portal_user(user):
+            return own_records(qs, user)
             
         # 2. Presenters see their directly assigned or program-assigned slots
         # for today and the next seven days.

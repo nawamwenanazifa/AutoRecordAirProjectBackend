@@ -41,14 +41,8 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_class = InvoiceFilter
 
     def get_queryset(self):
-        user = self.request.user
-        qs = list_invoices(filters=self.request.query_params)
-        
-        # If the user is a client, only show their invoices
-        if user.role and user.role.name == "client" and user.client:
-            return qs.filter(client=user.client)
-            
-        return qs
+        # Staff only. Clients read their own invoices at /portal/invoices/.
+        return list_invoices(filters=self.request.query_params)
 
     def get_serializer_class(self):
         if self.action == "list":

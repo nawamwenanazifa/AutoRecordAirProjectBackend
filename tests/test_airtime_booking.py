@@ -29,8 +29,7 @@ def _api(user):
 
 
 def _portal_user(client):
-    """A client-portal login. User has no saved link to a client yet, so the
-    link is set on the instance, which is what the view reads."""
+    """A client-portal login, tied to ``client``."""
     user = make_user()
     user.role, _ = Role.objects.get_or_create(name="client")
     user.client = client

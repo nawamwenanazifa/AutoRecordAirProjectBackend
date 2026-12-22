@@ -162,6 +162,17 @@ RECEPTION         = "reception"
 
 
 # =============================================================================
+# CLIENT PORTAL
+# -----------------------------------------------------------------------------
+# Not a station role, so it is deliberately not in ALL_ROLES: staff are never
+# given it. A client's login gets it, together with the link to their client
+# record, on the client's page (clients/services/portal_login_service.py).
+# =============================================================================
+
+CLIENT            = "client"
+
+
+# =============================================================================
 # AGGREGATE SET
 # -----------------------------------------------------------------------------
 # Every other file imports ALL_ROLES to iterate. Never build your own
@@ -206,6 +217,8 @@ __all__ = [
     # Aggregate
     "ALL_ROLES",
     "RoleDomain",
+    # Client portal
+    "CLIENT",
     # Executive
     "DIRECTOR",
     "STATION_MANAGER",

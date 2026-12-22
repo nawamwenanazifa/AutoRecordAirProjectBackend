@@ -18,6 +18,29 @@ TWO_FACTOR_SETUP_PATHS = (
 )
 
 
+# The only parts of the API a client login may reach. Many staff endpoints ask
+# just for a signed-in user, so clients are kept out here, in one place: a new
+# endpoint is closed to them until it is added to this list.
+CLIENT_PORTAL_PATHS = (
+    "/api/v1/auth/",
+    "/api/v1/portal/",
+    "/api/v1/notifications/",
+)
+CLIENT_PORTAL_READ_PATHS = (
+    "/api/v1/programs/airtime-slots/",  # filtered to the client's own slots
+)
+
+
+def _closed_to_clients(request, user):
+    from core.constants.roles import CLIENT
+
+    if user.is_superuser or CLIENT not in user.active_role_slugs:
+        return False
+    if request.path.startswith(CLIENT_PORTAL_PATHS):
+        return False
+    return not (request.method in ("GET", "HEAD", "OPTIONS") and request.path.startswith(CLIENT_PORTAL_READ_PATHS))
+
+
 def _setup_required():
     from core.exceptions import PermissionDenied
 
@@ -49,4 +72,8 @@ class SystemUserJWTAuthentication(JWTAuthentication):
             path = request.path
             if setup_pending(result[0]) and not path.startswith(TWO_FACTOR_SETUP_PATHS):
                 raise _setup_required()
+            if _closed_to_clients(request, result[0]):
+                from core.exceptions import PermissionDenied
+
+                raise PermissionDenied(message="This page is for station staff.", code="STAFF_ONLY")
         return result
