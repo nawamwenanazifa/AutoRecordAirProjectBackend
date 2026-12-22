@@ -185,19 +185,20 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
         # If status changed to READY_FOR_SCHEDULING, notify stakeholders
         if old_status != instance.status and instance.status == EnrollmentStatus.READY_FOR_SCHEDULING and Notification:
             client_name = getattr(instance.client, 'display_name', str(instance.client))
+            link = f"/enrollment/{instance.id}"
             
             # 1. Notify Schedulers
             for user in User.objects.filter(role__name__in=['production_manager', 'programs_director']):
-                Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad ({instance.product.name}) is ready to be scheduled.")
+                Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad ({instance.product.name}) is ready to be scheduled.", link=link)
                 
             # 2. Notify Accountants
             for user in User.objects.filter(role__name='accountant'):
-                Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad is ready for scheduling.")
+                Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad is ready for scheduling.", link=link)
                 
             # 3. Notify Station Manager / Director
             for role in ['station_manager', 'director']:
                 for user in User.objects.filter(role__name=role):
-                    Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad is ready for scheduling.")
+                    Notification.objects.create(recipient=user, title="Ad Ready for Scheduling", message=f"{client_name}'s ad is ready for scheduling.", link=link)
                     
             # 4. Notify Client (if they have a linked user account)
             if hasattr(instance.client, 'user') and instance.client.user:
