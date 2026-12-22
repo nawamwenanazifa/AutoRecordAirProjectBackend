@@ -38,4 +38,7 @@ jobs:
         run: python -m pytest -q
 
       - name: Known vulnerabilities in dependencies
-        run: pip-audit -r requirements.txt
+        # CVE-2026-137940 (Pillow 13.0.0, needed by reportlab) has no fixed release
+        # yet. It is a crash in ImageMath divide/modulo, which this app does not
+        # use. Remove the exception once Pillow ships a fix.
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
