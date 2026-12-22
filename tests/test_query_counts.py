@@ -31,6 +31,7 @@ ENDPOINTS = [
     "/api/v1/programs/",
     "/api/v1/departments/",
     "/api/v1/reports/financial/audit-reports/",
+    "/api/v1/reports/analytics/",
     "/api/v1/hr/attendance/",
 ]
 

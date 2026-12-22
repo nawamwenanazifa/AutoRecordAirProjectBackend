@@ -58,6 +58,11 @@ def client_ip(request):
 
 # Path parts that identify a record, not what was done.
 _RECORD_ID = re.compile(r"^(\d+|[0-9a-f]{8}-[0-9a-f-]{27})$", re.IGNORECASE)
+# Addresses that end in what was done: /finance/expenses/record/.
+_ACTIONS = {
+    "assign", "book", "calculate", "clock in", "clock out", "issue", "pay",
+    "read all", "record", "request", "schedule", "toggle",
+}
 _VERBS = {"POST": "Created", "PUT": "Updated", "PATCH": "Updated", "DELETE": "Deleted"}
 
 
@@ -71,8 +76,9 @@ def describe_request(method, path):
     if method == "POST" and len(words) > 1:
         if words[-1] == "create":
             return f"Created: {words[-2]}"
-        # .../<id>/confirm/ is an action on that record.
-        if len(parts) > 1 and _RECORD_ID.match(parts[-2]) and not _RECORD_ID.match(parts[-1]):
+        # .../<id>/confirm/
+        acts_on_record = _RECORD_ID.match(parts[-2]) and not _RECORD_ID.match(parts[-1])
+        if words[-1] in _ACTIONS or acts_on_record:
             return f"{words[-1].capitalize()}: {words[-2]}"
     return f"{_VERBS[method]}: {words[-1]}"
 

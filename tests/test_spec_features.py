@@ -281,7 +281,7 @@ def test_staff_activity_says_what_was_done():
     api.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
     body = {"client_type": "company", "company_name": "Acme Ltd", "phone_number": "+256772123456"}
     assert api.post("/api/v1/clients/", body, format="json").status_code == 201
-    assert api.post("/api/v1/auth/logout/", {}, format="json").status_code == 200
+    assert api.post("/api/v1/auth/logout/", {}, format="json", HTTP_X_REQUESTED_WITH="x").status_code == 200
 
     rows = api_for(make_user("hr_officer")).get("/api/v1/logs/staff-activity/", {"user": officer.pk}).data["results"]
     assert [row["action"] for row in rows] == ["Signed out", "Created: clients", "Signed in"]
@@ -302,6 +302,7 @@ def test_hr_does_not_see_client_portal_activity():
 @pytest.mark.parametrize("method,path,words", [
     ("POST", "/api/v1/finance/payments/7f7dcb5e-4c64-4f0a-9a57-0d1f0a2b3c4d/confirm/", "Confirm: payments"),
     ("POST", "/api/v1/finance/expenses/create/", "Created: expenses"),
+    ("POST", "/api/v1/finance/expenses/record/", "Record: expenses"),
     ("PATCH", "/api/v1/employees/12/", "Updated: employees"),
     ("DELETE", "/api/v1/clients/contacts/12/", "Deleted: contacts"),
     ("POST", "/api/v1/", "Created"),
@@ -327,3 +328,55 @@ def test_airtime_minutes_scheduled_and_aired():
     assert d["by_program"] == [
         {"program": program.name, "slot_count": 2, "scheduled_minutes": 45.0, "aired_minutes": 30.0},
     ]
+
+
+ANALYTICS = "/api/v1/reports/analytics/"
+
+
+@pytest.mark.parametrize("role,allowed", [
+    ("director", True), ("accountant", True), ("finance", True), ("station_manager", True),
+    ("programs_director", True), ("reception", False), ("presenter", False), ("hr_officer", False),
+])
+def test_who_sees_the_analytics(role, allowed):
+    assert api_for(make_user(role)).get(ANALYTICS).status_code == (200 if allowed else 403)
+
+
+def test_analytics_figures():
+    from programs.models import AirtimeSlot
+
+    news = department("News desk")
+    program, client, big = make_program(), make_client(), make_client("Big Spender")
+    program.department = news
+    program.save()
+    paid_on(date(2026, 2, 10), "20000.00", client=client)
+    paid_on(date(2026, 3, 1), "10000.00", client=client, program=program)
+    payment = paid_on(date(2026, 3, 31), "40000.00", client=big, program=program)
+    refund(payment, "10000.00", date(2026, 3, 31))
+    expense(date(2026, 3, 5), "15000.00", department=news)
+
+    host = make_user("presenter", first_name="Jane", last_name="Doe")
+    # Monday 2 and Tuesday 3 March, then the next Monday; 1 April is outside.
+    for day, aired in ((date(2026, 3, 2), True), (date(2026, 3, 3), False), (date(2026, 3, 9), True), (date(2026, 4, 1), True)):
+        AirtimeSlot.objects.create(
+            program=program, client=client, presenter=host, scheduled_start=at(day),
+            scheduled_end=at(day) + timedelta(minutes=20), completion_logged_at=at(day) if aired else None,
+        )
+
+    d = api_for(make_user("programs_director")).get(ANALYTICS, {"start": "2026-03-01", "end": "2026-03-31"}).data
+    assert [(r["date"], r["slots"], r["programs"]) for r in d["scheduled_per_week"]] == [
+        (date(2026, 3, 2), 2, 1), (date(2026, 3, 9), 1, 1),
+    ]
+    assert len(d["scheduled_per_day"]) == 3
+    assert (d["airtime"]["scheduled_minutes"], d["airtime"]["aired_minutes"]) == (60, 40)
+    assert d["airtime"]["period_minutes"] == 31 * 24 * 60
+    assert d["presenters"] == [
+        {"presenter_id": str(host.pk), "name": "Jane Doe", "slots": 3, "aired": 2, "minutes": 60.0},
+    ]
+    assert [(p["name"], p["revenue"]) for p in d["top_programs"]] == [(program.name, "40000.00")]
+    assert [(c["name"], c["revenue"]) for c in d["top_clients"]] == [("Big Spender", "30000.00"), ("Acme Ltd", "10000.00")]
+    trend = d["revenue_trend"]
+    assert len(trend) == 12
+    assert (trend[-1]["month"], trend[-1]["revenue"], trend[-1]["growth_pct"]) == (date(2026, 3, 1), "40000.00", 100.0)
+    assert (trend[-2]["revenue"], trend[-2]["growth_pct"]) == ("20000.00", None)
+    row = d["department_cost_vs_revenue"][0]
+    assert (row["name"], row["revenue"], row["expenses"], row["net"]) == ("News desk", "40000.00", "15000.00", "25000.00")

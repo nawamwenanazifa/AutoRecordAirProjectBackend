@@ -1,4 +1,5 @@
 """reports/selectors/__init__.py — re-exports."""
+from reports.selectors.analytics_selectors import analytics  # noqa: F401
 from reports.selectors.audit_selectors import (  # noqa: F401
     audit_reports,
     periodic_report,
@@ -31,6 +32,8 @@ from reports.selectors.requisition_selectors import (  # noqa: F401
 )
 
 __all__ = [
+    # Reporting & analytics
+    "analytics",
     # Audit-ready reports
     "audit_reports",
     "periodic_report",
