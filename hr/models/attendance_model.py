@@ -76,6 +76,13 @@ class Attendance(BaseModel):
         null=True, blank=True,
         help_text="Local time the staff member checked out.",
     )
+    away_minutes = models.PositiveIntegerField(
+        default=0,
+        help_text=(
+            "Minutes between a clock-out and the next clock-in on the same "
+            "shift (signed out and back in). Not counted as worked."
+        ),
+    )
 
     # --- Classification -----------------------------------------------------
     status = models.CharField(
@@ -134,14 +141,23 @@ class Attendance(BaseModel):
 
     @property
     def worked_minutes(self):
-        """Minutes worked between check_in and check_out (handles overnight)."""
-        if self.check_in is None or self.check_out is None:
+        """Minutes worked between check_in and check_out, without the time
+        away in between (handles overnight)."""
+        if self.check_out is None:
+            return None
+        return self.worked_minutes_until(self.check_out)
+
+    def worked_minutes_until(self, end_time):
+        """Minutes worked from check_in up to ``end_time``, or None."""
+        if self.check_in is None or end_time is None:
             return None
         start = self.check_in.hour * 60 + self.check_in.minute
-        end = self.check_out.hour * 60 + self.check_out.minute
-        if end < start:
-            end += 24 * 60
-        return end - start
+        span = end_time.hour * 60 + end_time.minute - start
+        # The time away lies inside the shift, so a shorter span means the
+        # shift ran past midnight.
+        while span < self.away_minutes:
+            span += 24 * 60
+        return span - self.away_minutes
 
 
 __all__ = ["Attendance", "LATE_THRESHOLD_HOUR", "LATE_THRESHOLD_MINUTE"]

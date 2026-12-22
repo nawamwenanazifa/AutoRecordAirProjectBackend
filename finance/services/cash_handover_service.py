@@ -63,10 +63,7 @@ def shift_for(user, day):
     minutes = att.worked_minutes
     open_now = att.check_out is None
     if open_now and day == timezone.localdate():
-        now = timezone.localtime().time()
-        minutes = (now.hour * 60 + now.minute) - (att.check_in.hour * 60 + att.check_in.minute)
-        if minutes < 0:
-            minutes += 24 * 60
+        minutes = att.worked_minutes_until(timezone.localtime().time())
     return {
         "clock_in": att.check_in,
         "clock_out": att.check_out,
@@ -213,6 +210,21 @@ def create_handover(*, handed_by, shift_date, amount_handed_over, actor, notes="
     return handover
 
 
+def close_handover_shift(*, attendance):
+    """Put the final clock-out and duration on the shift's handover.
+
+    Cashiers hand over while signed in and are clocked out when they sign
+    out, so the handover is filed before the shift ends."""
+    CashHandover.objects.filter(
+        handed_by=attendance.user_id, shift_date=attendance.date, is_deleted=False,
+    ).update(
+        clock_in=attendance.check_in,
+        clock_out=attendance.check_out,
+        shift_minutes=attendance.worked_minutes,
+        updated_at=timezone.now(),
+    )
+
+
 @transaction.atomic
 def receive_handover(*, handover_id, actor, notes=""):
     """Acknowledge a handover. The cashier cannot receive their own."""
@@ -240,4 +252,4 @@ def receive_handover(*, handover_id, actor, notes=""):
     return handover
 
 
-__all__ = ["create_handover", "day_collections", "receive_handover", "shift_for"]
+__all__ = ["close_handover_shift", "create_handover", "day_collections", "receive_handover", "shift_for"]

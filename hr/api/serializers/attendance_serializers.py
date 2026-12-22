@@ -22,7 +22,7 @@ class AttendanceListSerializer(serializers.ModelSerializer):
         fields = [
             "id", "user", "user_name", "date",
             "check_in", "check_out", "status", "status_display",
-            "is_late", "worked_minutes",
+            "is_late", "away_minutes", "worked_minutes",
         ]
 
 
@@ -38,12 +38,12 @@ class AttendanceDetailSerializer(serializers.ModelSerializer):
         fields = [
             "id", "user", "user_name", "date",
             "check_in", "check_out", "status", "status_display",
-            "is_late", "worked_minutes", "notes",
+            "is_late", "away_minutes", "worked_minutes", "notes",
             "recorded_by", "recorded_by_name",
             "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "is_late", "recorded_by", "created_at", "updated_at",
+            "id", "is_late", "away_minutes", "recorded_by", "created_at", "updated_at",
         ]
 
 
