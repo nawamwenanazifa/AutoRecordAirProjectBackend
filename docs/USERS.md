@@ -47,6 +47,20 @@ login are left as they are, so you can add to the list and run it again.
 `users.csv` holds personal details: git ignores it, and it should be
 deleted once the logins are created.
 
+## A client's login
+
+Open the client's page and press **Create login**, or use the terminal:
+
+```bash
+# A new client and their login
+python manage.py create_client_login amina --password "..." --name "Amina Nakato" --phone 0772123456
+
+# A login for a client already in the system (the code is on their page)
+python manage.py create_client_login amina --password "..." --client CLI-...
+```
+
+Run it again with the same username to set a new password.
+
 ## When someone leaves
 
 Use **Remove access** (they stay on the staff list) or **Deactivate** (they
