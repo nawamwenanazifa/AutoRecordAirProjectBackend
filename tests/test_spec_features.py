@@ -273,6 +273,45 @@ def test_hr_reads_staff_activity_but_not_the_audit_trail():
     assert api_for(make_user("presenter")).get("/api/v1/logs/staff-activity/").status_code == 403
 
 
+def test_staff_activity_says_what_was_done():
+    officer = make_user("reception")
+    api = APIClient()
+    r = api.post("/api/v1/auth/login/", {"username": officer.username, "password": "StrongPass!234"}, format="json")
+    assert r.status_code == 200, r.data
+    api.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    body = {"client_type": "company", "company_name": "Acme Ltd", "phone_number": "+256772123456"}
+    assert api.post("/api/v1/clients/", body, format="json").status_code == 201
+    assert api.post("/api/v1/auth/logout/", {}, format="json").status_code == 200
+
+    rows = api_for(make_user("hr_officer")).get("/api/v1/logs/staff-activity/", {"user": officer.pk}).data["results"]
+    assert [row["action"] for row in rows] == ["Signed out", "Created: clients", "Signed in"]
+
+
+def test_hr_does_not_see_client_portal_activity():
+    from accounts.models import Role
+    from logs.models import StaffActivityLog
+
+    customer = make_user()
+    customer.role = Role.objects.get_or_create(name="client")[0]
+    customer.save()
+    StaffActivityLog.objects.create(user=customer, action="Created: orders")
+    for role, seen in (("hr_officer", 0), ("director", 1)):
+        assert api_for(make_user(role)).get("/api/v1/logs/staff-activity/").data["count"] == seen
+
+
+@pytest.mark.parametrize("method,path,words", [
+    ("POST", "/api/v1/finance/payments/7f7dcb5e-4c64-4f0a-9a57-0d1f0a2b3c4d/confirm/", "Confirm: payments"),
+    ("POST", "/api/v1/finance/expenses/create/", "Created: expenses"),
+    ("PATCH", "/api/v1/employees/12/", "Updated: employees"),
+    ("DELETE", "/api/v1/clients/contacts/12/", "Deleted: contacts"),
+    ("POST", "/api/v1/", "Created"),
+])
+def test_requests_are_described_in_words(method, path, words):
+    from core.middleware import describe_request
+
+    assert describe_request(method, path) == words
+
+
 def test_airtime_minutes_scheduled_and_aired():
     from programs.models import AirtimeSlot
 

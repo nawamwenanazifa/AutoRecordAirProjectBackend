@@ -48,6 +48,14 @@ class StaffActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = ["action", "details"]
     ordering_fields = ["created_at"]
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        # HR sees its staff; what clients do in their portal is for the
+        # audit desk only.
+        if Capability("logs.staff_activity")().has_permission(self.request, self):
+            return qs
+        return qs.exclude(user__role__name="client")
+
 
 class AuditLogFilterSet(filters.FilterSet):
     # Part of the name is enough: "client" finds "clients.Client".

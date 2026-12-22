@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("accounts", "0016_strict_contact_fields"),
-        ("programs", "0008_airtime_booking"),
+        ("programs", "0009_airtimeslot_block_reason"),
     ]
 
     operations = [
