@@ -11,6 +11,8 @@ Optional: --first-name, --last-name, --email. Running it again for the
 same username sets the role and password again and keeps the account
 able to sign in, so it is safe to repeat. The password must pass the
 same rules as any other password in the system.
+
+For a client use create_client_login: their login needs a client record.
 """
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
@@ -20,7 +22,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import Role
-from core.constants.roles import ALL_ROLES
+from core.constants.roles import ALL_ROLES, CLIENT
 
 
 class Command(BaseCommand):
@@ -36,6 +38,8 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, username, role, password, first_name, last_name, email, **options):
+        if role == CLIENT:
+            raise CommandError("A client's login belongs to a client record. Use: python manage.py create_client_login")
         if role not in ALL_ROLES:
             raise CommandError(f"Unknown role '{role}'. Choose one of: {', '.join(sorted(ALL_ROLES))}.")
         role_obj = Role.objects.filter(name=role).first()
