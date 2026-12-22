@@ -20,6 +20,8 @@ class CanCreateRequisition(IsAuthenticated):
 CanReviewRequisition = Capability("requisition.review")
 CanApproveRequisition = Capability("requisition.approve")
 CanAuthorizePayment = Capability("requisition.authorize_payment")
+CanGiveExtraApproval = Capability("requisition.extra_approve")
+CanSetRequisitionRules = Capability("requisition.manage_rules")
 CanExecutePayment = Capability("requisition.execute_payment")
 
 __all__ = [
@@ -27,5 +29,7 @@ __all__ = [
     "CanAuthorizePayment",
     "CanCreateRequisition",
     "CanExecutePayment",
+    "CanGiveExtraApproval",
     "CanReviewRequisition",
+    "CanSetRequisitionRules",
 ]

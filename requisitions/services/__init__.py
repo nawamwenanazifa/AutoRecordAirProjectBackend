@@ -19,6 +19,12 @@ from requisitions.services.requisition_service import (  # noqa: F401
     create_requisition,
     update_draft,
 )
+from requisitions.services.requisition_threshold_service import (  # noqa: F401
+    extra_approve,
+    get_requisition_settings,
+    needs_extra_approval,
+    set_extra_approval_amount,
+)
 from requisitions.services.requisition_workflow_service import (  # noqa: F401
     close_requisition,
     director_authorize,
@@ -51,10 +57,15 @@ __all__ = [
     "station_manager_approve",
     "station_manager_decline",
     "finance_send_to_director",
+    "extra_approve",
     "director_authorize",
     "director_decline",
     "execute_payment",
     "close_requisition",
+    # Threshold rule
+    "get_requisition_settings",
+    "needs_extra_approval",
+    "set_extra_approval_amount",
     # Hook registration (called by downstream modules at AppConfig.ready)
     "register_finance_reservation_hook",
     "register_notification_hook",

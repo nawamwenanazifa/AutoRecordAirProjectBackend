@@ -35,6 +35,7 @@ from django.conf import settings
 from django.db import models
 
 from accounts.models import Department
+from core.constants.choices import PaymentMethod
 from core.models import BaseModel
 from finance.constants import ExpenseCategory as RequisitionCategory
 from requisitions.constants import RequisitionStatus
@@ -160,6 +161,14 @@ class Requisition(BaseModel):
         related_name="requisitions_director_decided",
         null=True, blank=True, on_delete=models.SET_NULL,
     )
+    # Second approval of a large amount (§8 "Threshold rules"), given while
+    # the requisition is with the Director. See RequisitionSettings.
+    extra_approver = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="requisitions_extra_approved",
+        null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    extra_approved_at = models.DateTimeField(null=True, blank=True)
     payment_executed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         related_name="requisitions_payments_executed",
@@ -173,6 +182,11 @@ class Requisition(BaseModel):
     payment_reference = models.CharField(
         max_length=64, blank=True, default="",
         help_text="Bank ref, cheque number, or transaction id from the actual payment.",
+    )
+
+    payment_method = models.CharField(
+        max_length=20, choices=PaymentMethod.choices, blank=True, default="",
+        help_text="How it was paid. Carried to the expense, so the cashbook is right.",
     )
 
     # -------------------------------------------------------------------------
@@ -235,17 +249,11 @@ class Requisition(BaseModel):
     @property
     def is_authorized(self):
         """True once the Director has authorized (or a later stage
-        has been reached, which implies authorization)."""
-        return self.status in (
-            RequisitionStatus.AUTHORIZED,
-            RequisitionStatus.PAYMENT_PROCESSED,
-            RequisitionStatus.CLOSED,
-        )
+        has been reached, which implies authorization). A requisition
+        closed without payment was declined, not authorized."""
+        return self.status == RequisitionStatus.AUTHORIZED or self.is_paid
 
     @property
     def is_paid(self):
         """True once payment has been recorded."""
-        return self.status in (
-            RequisitionStatus.PAYMENT_PROCESSED,
-            RequisitionStatus.CLOSED,
-        )
+        return self.payment_processed_at is not None

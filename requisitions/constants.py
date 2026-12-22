@@ -53,7 +53,7 @@ class RequisitionStatus(models.TextChoices):
                │      ├─ finance_send_to_director → SENT_TO_DIRECTOR
                │      └─ close_requisition        → CLOSED
                │
-               └──▶ AUTHORIZED
+               └──▶ AUTHORIZED               (large amounts: extra_approve first)
                      │  execute_payment        (Accountant)
                      ▼
                     PAYMENT_PROCESSED
@@ -101,6 +101,7 @@ class RequisitionAction(models.TextChoices):
     STATION_MANAGER_DECLINED = "requisition.sm_declined", "Declined by Station Manager"
     DIRECTOR_AUTHORIZED = "requisition.authorized", "Authorized by Director"
     DIRECTOR_DECLINED = "requisition.dir_declined", "Declined by Director"
+    EXTRA_APPROVED = "requisition.extra_approved", "Extra approval given"
     PAYMENT_EXECUTED = "requisition.payment_executed", "Payment executed"
     CLOSED = "requisition.closed", "Closed"
     COMMENT_ADDED = "requisition.comment_added", "Comment added"

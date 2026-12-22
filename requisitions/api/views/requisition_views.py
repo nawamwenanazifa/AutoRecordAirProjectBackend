@@ -15,6 +15,7 @@ from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from core.access import user_has_capability
 from requisitions.api.filters import RequisitionFilter
@@ -23,7 +24,9 @@ from requisitions.api.permissions import (
     CanAuthorizePayment,
     CanCreateRequisition,
     CanExecutePayment,
+    CanGiveExtraApproval,
     CanReviewRequisition,
+    CanSetRequisitionRules,
 )
 from requisitions.api.serializers import (
     RequisitionActionBodySerializer,
@@ -34,6 +37,7 @@ from requisitions.api.serializers import (
     RequisitionDocumentSerializer,
     RequisitionDocumentUploadSerializer,
     RequisitionListSerializer,
+    RequisitionSettingsSerializer,
     RequisitionUpdateDraftSerializer,
 )
 from requisitions.models import Requisition
@@ -46,9 +50,12 @@ from requisitions.services import (
     director_authorize,
     director_decline,
     execute_payment,
+    extra_approve,
     finance_forward_to_station_manager,
     finance_receive,
     finance_send_to_director,
+    get_requisition_settings,
+    set_extra_approval_amount,
     station_manager_approve,
     station_manager_decline,
     submit_requisition,
@@ -69,7 +76,10 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
         # A requester sees only their own unless they have
         # requisition.view_all (Finance, SM, Director, Admin, HR by default).
         user = self.request.user
-        if not user_has_capability(user, "requisition.view_all"):
+        if not (
+            user_has_capability(user, "requisition.view_all")
+            or user_has_capability(user, "requisition.extra_approve")
+        ):
             qs = qs.by_requester(user.pk)
         return qs
 
@@ -88,7 +98,7 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
             "submit", "finance_receive_action",
             "finance_forward_to_sm", "finance_send_to_director",
             "sm_approve", "sm_decline",
-            "director_authorize_action", "director_decline_action",
+            "director_authorize_action", "director_decline_action", "extra_approve_action",
             "execute_payment_action", "close",
         }:
             return RequisitionActionBodySerializer
@@ -110,6 +120,8 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
         # Director actions
         if self.action in {"director_authorize_action", "director_decline_action"}:
             return [CanAuthorizePayment()]
+        if self.action == "extra_approve_action":
+            return [CanGiveExtraApproval()]
         # Accountant
         if self.action == "execute_payment_action":
             return [CanExecutePayment()]
@@ -139,7 +151,8 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
             justification=data["justification"],
             amount=data["amount"],
             currency=data.get("currency", "UGX"),
-            department_id=data.get("department"),
+            # Without one, no department budget would ever be checked.
+            department_id=data.get("department", requester.department_id),
             budget_line=data.get("budget_line", ""),
             payee=data.get("payee", ""),
             actor=request.user,
@@ -241,6 +254,18 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
         )
         return Response(RequisitionDetailSerializer(req).data)
 
+    @action(detail=True, methods=["post"], url_path="extra_approve")
+    def extra_approve_action(self, request, pk=None):
+        """Second approval of a large amount, before the Director authorizes."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = extra_approve(
+            requisition_id=pk,
+            actor=request.user,
+            comment=serializer.validated_data.get("comment", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
     @action(detail=True, methods=["post"], url_path="director_decline")
     def director_decline_action(self, request, pk=None):
         """SENT_TO_DIRECTOR → DECLINED_BY_DIRECTOR."""
@@ -262,6 +287,7 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
             requisition_id=pk,
             actor=request.user,
             payment_reference=serializer.validated_data.get("payment_reference", ""),
+            payment_method=serializer.validated_data.get("payment_method", ""),
         )
         return Response(RequisitionDetailSerializer(req).data)
 
@@ -316,3 +342,23 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
             RequisitionDocumentSerializer(doc, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class RequisitionSettingsView(APIView):
+    """GET: any signed-in staff member. PATCH: whoever may set the rule."""
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [IsAuthenticated()]
+        return [CanSetRequisitionRules()]
+
+    def get(self, request):
+        return Response(RequisitionSettingsSerializer(get_requisition_settings()).data)
+
+    def patch(self, request):
+        serializer = RequisitionSettingsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        row = set_extra_approval_amount(
+            actor=request.user, amount=serializer.validated_data["extra_approval_amount"],
+        )
+        return Response(RequisitionSettingsSerializer(row).data)

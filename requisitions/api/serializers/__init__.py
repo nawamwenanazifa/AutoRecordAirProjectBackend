@@ -12,6 +12,7 @@ from requisitions.api.serializers.requisition_serializers import (  # noqa: F401
     RequisitionCreateSerializer,
     RequisitionDetailSerializer,
     RequisitionListSerializer,
+    RequisitionSettingsSerializer,
     RequisitionUpdateDraftSerializer,
 )
 from requisitions.api.serializers.status_change_serializers import (  # noqa: F401
@@ -27,6 +28,7 @@ __all__ = [
     "RequisitionDocumentSerializer",
     "RequisitionDocumentUploadSerializer",
     "RequisitionListSerializer",
+    "RequisitionSettingsSerializer",
     "RequisitionStatusChangeSerializer",
     "RequisitionUpdateDraftSerializer",
 ]

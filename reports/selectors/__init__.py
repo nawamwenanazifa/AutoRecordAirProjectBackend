@@ -22,14 +22,7 @@ from reports.selectors.operational_selectors import (  # noqa: F401
     presenter_activity,
     programs_scheduled_per_period,
 )
-from reports.selectors.requisition_selectors import (  # noqa: F401
-    approved_vs_declined_rate,
-    average_approval_time,
-    director_authorized_payments,
-    monthly_expenditure,
-    pending_approvals,
-    requisitions_by_department,
-)
+from reports.selectors.requisition_selectors import requisition_reports  # noqa: F401
 
 __all__ = [
     # Reporting & analytics
@@ -53,10 +46,5 @@ __all__ = [
     "presenter_activity",
     "programs_scheduled_per_period",
     # Requisitions
-    "approved_vs_declined_rate",
-    "average_approval_time",
-    "director_authorized_payments",
-    "monthly_expenditure",
-    "pending_approvals",
-    "requisitions_by_department",
+    "requisition_reports",
 ]

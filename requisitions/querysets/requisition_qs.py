@@ -55,10 +55,13 @@ class RequisitionQuerySet(SoftDeleteQuerySet):
     # -------------------------------------------------------------------------
 
     def awaiting_finance(self):
-        """Requisitions Finance needs to act on: newly submitted, or
-        declined by the Station Manager or Director and returned."""
+        """Requisitions Finance needs to act on: newly submitted, under
+        review, approved by the Station Manager and to be sent to the
+        Director, or declined and returned."""
         return self.filter(status__in=[
             RequisitionStatus.SUBMITTED,
+            RequisitionStatus.UNDER_FINANCE_REVIEW,
+            RequisitionStatus.APPROVED_BY_STATION_MANAGER,
             RequisitionStatus.DECLINED_BY_STATION_MANAGER,
             RequisitionStatus.DECLINED_BY_DIRECTOR,
         ])
@@ -81,29 +84,26 @@ class RequisitionQuerySet(SoftDeleteQuerySet):
     # BY OUTCOME — for reports (§10)
     # -------------------------------------------------------------------------
 
+    # Only an authorized requisition can be paid, and Finance also closes
+    # declined ones, so CLOSED on its own says nothing about the outcome.
+
     def authorized(self):
-        """Requisitions that reached Director authorization — includes
-        those subsequently paid and closed."""
-        return self.filter(status__in=[
-            RequisitionStatus.AUTHORIZED,
-            RequisitionStatus.PAYMENT_PROCESSED,
-            RequisitionStatus.CLOSED,
-        ])
+        """Authorized by the Director, whether or not paid yet."""
+        return self.filter(Q(status=RequisitionStatus.AUTHORIZED) | Q(payment_processed_at__isnull=False))
 
     def declined(self):
-        """Requisitions refused at any level, including those Finance
-        has since closed (read from the status history)."""
-        return self.filter(status_history__new_status__in=[
-            RequisitionStatus.DECLINED_BY_STATION_MANAGER,
-            RequisitionStatus.DECLINED_BY_DIRECTOR,
-        ]).distinct()
+        """Refused and returned to Finance, or closed after a refusal."""
+        return self.filter(
+            Q(status__in=[
+                RequisitionStatus.DECLINED_BY_STATION_MANAGER,
+                RequisitionStatus.DECLINED_BY_DIRECTOR,
+            ])
+            | Q(status=RequisitionStatus.CLOSED, payment_processed_at__isnull=True)
+        )
 
     def paid(self):
         """Requisitions where money has moved."""
-        return self.filter(status__in=[
-            RequisitionStatus.PAYMENT_PROCESSED,
-            RequisitionStatus.CLOSED,
-        ])
+        return self.filter(payment_processed_at__isnull=False)
 
     # -------------------------------------------------------------------------
     # SEARCH
