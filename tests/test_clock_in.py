@@ -58,7 +58,7 @@ def test_late_arrival_is_flagged():
     assert r.data["record"]["status"] == AttendanceStatus.LATE
 
 
-def test_cannot_clock_in_twice_or_out_without_in():
+def test_no_double_clock_in_or_out_without_in_and_day_can_resume():
     staff = make_user("presenter")
     c = _client(staff)
     with _at(2026, 12, 14, 8, 0):
@@ -67,8 +67,15 @@ def test_cannot_clock_in_twice_or_out_without_in():
         assert c.post("/api/v1/hr/attendance/clock-in/").status_code == 422
     with _at(2026, 12, 14, 12, 0):
         assert c.post("/api/v1/hr/attendance/clock-out/").status_code == 200
+    with _at(2026, 12, 14, 13, 0):
+        # Clocking in again reopens the day; the hour away is not worked time.
         r = c.post("/api/v1/hr/attendance/clock-in/")
-        assert r.status_code == 422 and "already clocked in" in r.data["error"]["message"]
+        assert r.status_code == 201 and r.data["state"] == "in"
+        assert r.data["record"]["check_in"] == "08:00:00"
+    with _at(2026, 12, 14, 17, 0):
+        r = c.post("/api/v1/hr/attendance/clock-out/")
+        assert r.data["record"]["away_minutes"] == 60
+        assert r.data["record"]["worked_minutes"] == 480
 
 
 def test_night_shift_clocks_out_after_midnight():

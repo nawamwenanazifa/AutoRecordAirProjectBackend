@@ -15,7 +15,8 @@ Views call services. Every service function:
 """
 from __future__ import annotations
 
-from datetime import datetime, time
+import logging
+from datetime import datetime, time, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -30,6 +31,9 @@ from hr.exceptions import (
 )
 from hr.models import Attendance
 from hr.models.attendance_model import LATE_THRESHOLD_HOUR, LATE_THRESHOLD_MINUTE
+
+
+logger = logging.getLogger(__name__)
 
 
 # --- Internal helper ---------------------------------------------------------
@@ -132,6 +136,13 @@ def update_attendance(
     if check_out is not None and att.check_out != check_out:
         att.check_out = check_out
         changed.append("check_out")
+    if att.away_minutes and {"check_in", "check_out"} & set(changed) and att.check_in and att.check_out:
+        # Corrected times that no longer contain the time away replace it.
+        start = att.check_in.hour * 60 + att.check_in.minute
+        end = att.check_out.hour * 60 + att.check_out.minute
+        if (end - start) % (24 * 60) < att.away_minutes:
+            att.away_minutes = 0
+            changed.append("away_minutes")
     if notes is not None and att.notes != notes:
         att.notes = notes
         changed.append("notes")
@@ -162,8 +173,6 @@ def file_leave_attendance(*, leave, actor):
 
     Returns the number of rows created.
     """
-    from datetime import timedelta
-
     created = 0
     day = leave.start_date
     while day <= leave.end_date:
@@ -193,13 +202,20 @@ def file_leave_attendance(*, leave, actor):
     return created
 
 
-# --- Self-service clock-in / clock-out ---------------------------------------
+# --- Clock-in / clock-out ----------------------------------------------------
+# Signing in clocks a staff member in and signing out clocks them out
+# (clock_in_on_login / clock_out_on_logout, called by the auth views).
+# Signing back in on the same shift reopens it: the row keeps the first
+# clock-in, and the time in between is counted as away, not worked.
+#
 # Times always come from the server clock in the station's time zone, so
 # nobody can file an earlier arrival than the real one.
 
 # A shift may run past midnight (night presenters): clock-out closes the
-# latest open clock-in from today or yesterday.
-_OPEN_SHIFT_LOOKBACK_DAYS = 1
+# open clock-in from today, or yesterday's while it is recent enough to be
+# the same shift. An older one is a forgotten sign-out: it stays without a
+# clock-out for HR to correct and never blocks a new day.
+OVERNIGHT_SHIFT_MAX_HOURS = 14
 _NOT_WORKING = {AttendanceStatus.ON_LEAVE, AttendanceStatus.HOLIDAY}
 
 
@@ -208,32 +224,60 @@ def _now_local():
     return now.date(), now.time().replace(microsecond=0)
 
 
+def _minute_of_day(value):
+    return value.hour * 60 + value.minute
+
+
+def _could_be_same_shift(att):
+    """Is a shift that started on ``att`` still plausibly running now?"""
+    today, now = _now_local()
+    if att.date == today:
+        return True
+    started = datetime.combine(att.date, att.check_in)
+    return datetime.combine(today, now) - started < timedelta(hours=OVERNIGHT_SHIFT_MAX_HOURS)
+
+
+def _recent_shifts(user):
+    """Rows with a clock-in from today and yesterday, newest first."""
+    today = timezone.localdate()
+    return Attendance.objects.filter(
+        user=user,
+        date__range=(today - timedelta(days=1), today),
+        check_in__isnull=False,
+    ).order_by("-date")
+
+
 def open_shift(user):
     """The attendance row with a clock-in and no clock-out, or None."""
-    from datetime import timedelta
+    for att in _recent_shifts(user).filter(check_out__isnull=True):
+        if _could_be_same_shift(att):
+            return att
+    return None
 
+
+def _closed_shift_to_resume(user):
+    """The shift a new clock-in continues: today's, or last night's when
+    it was closed after midnight. None when this is a new shift."""
     today = timezone.localdate()
-    return (
-        Attendance.objects.filter(
-            user=user,
-            date__gte=today - timedelta(days=_OPEN_SHIFT_LOOKBACK_DAYS),
-            check_in__isnull=False,
-            check_out__isnull=True,
-        )
-        .order_by("-date")
-        .first()
-    )
+    for att in _recent_shifts(user).select_for_update().filter(check_out__isnull=False):
+        if att.date == today:
+            return att
+        if att.check_out < att.check_in and _could_be_same_shift(att):
+            return att
+    return None
 
 
 @transaction.atomic
-def clock_in(*, user, notes="", actor=None):
-    """Clock the user in now. One clock-in per day.
+def clock_in(*, user, notes="", actor=None, source="manual"):
+    """Clock the user in now, or back in if they already clocked out of
+    this shift. One row per day.
 
-    ``actor`` is who pressed the button: the user themselves, or HR
-    clocking in an employee who has no system login.
+    ``actor`` is who did it: the user themselves, or HR clocking in an
+    employee who has no system login. ``source`` ("manual" or "login")
+    goes to the audit log.
 
-    Raises ClockInRefused when the user is still clocked in, has already
-    clocked in today, or is on approved leave or a holiday today.
+    Raises ClockInRefused when the user is still clocked in, or is on
+    approved leave or a holiday today.
     """
     actor = actor or user
     today, now = _now_local()
@@ -250,10 +294,17 @@ def clock_in(*, user, notes="", actor=None):
             raise ClockInRefused(
                 message=f"Today is recorded as {att.get_status_display().lower()} for you. Ask HR to correct it if you are working.",
             )
-        if att.check_in is not None:
-            raise ClockInRefused(
-                message=f"You already clocked in today at {att.check_in:%H:%M}. Ask HR to correct it if needed.",
-            )
+
+    resumed = _closed_shift_to_resume(user)
+    if resumed is not None:
+        att = resumed
+        att.away_minutes += max(0, _minute_of_day(now) - _minute_of_day(att.check_out))
+        att.check_out = None
+        if notes:
+            att.notes = f"{att.notes}\n{notes}".strip()
+        att.updated_by = actor
+        att.save(update_fields=["away_minutes", "check_out", "notes", "updated_by", "updated_at"])
+    elif att is not None:
         # HR marked the day (e.g. absent) before the user arrived.
         att.check_in = now
         att.is_late = _is_late(now)
@@ -281,14 +332,16 @@ def clock_in(*, user, notes="", actor=None):
         action="attendance.clock_in",
         entity="hr.Attendance",
         entity_id=att.pk,
-        extra={"user_id": str(user.pk), "date": str(att.date), "time": f"{now:%H:%M}", "is_late": att.is_late},
+        extra={"user_id": str(user.pk), "date": str(att.date), "time": f"{now:%H:%M}", "is_late": att.is_late,
+               "resumed": resumed is not None, "source": source},
     )
     return att
 
 
 @transaction.atomic
-def clock_out(*, user, notes="", actor=None):
-    """Clock the user out now, closing their open shift.
+def clock_out(*, user, notes="", actor=None, source="manual"):
+    """Clock the user out now, closing their open shift. A cash handover
+    already filed for the shift gets the clock-out and final duration.
 
     Raises ClockOutRefused when there is no open clock-in.
     """
@@ -303,19 +356,66 @@ def clock_out(*, user, notes="", actor=None):
     att.updated_by = actor
     att.save(update_fields=["check_out", "notes", "updated_by", "updated_at"])
 
+    from finance.services.cash_handover_service import close_handover_shift
+
+    close_handover_shift(attendance=att)
+
     record_audit_log(
         actor=actor,
         action="attendance.clock_out",
         entity="hr.Attendance",
         entity_id=att.pk,
-        extra={"user_id": str(user.pk), "date": str(att.date), "time": f"{now:%H:%M}", "worked_minutes": att.worked_minutes},
+        extra={"user_id": str(user.pk), "date": str(att.date), "time": f"{now:%H:%M}", "worked_minutes": att.worked_minutes,
+               "source": source},
     )
     return att
 
 
+def _clocks_with_login(user):
+    """Staff only: advertisers signing in to their portal have no attendance."""
+    return bool(user.is_active_staff) and getattr(user.role, "name", None) != "client"
+
+
+def clock_in_on_login(user):
+    """Clock a staff member in because they signed in.
+
+    Returns the attendance row, or None when nothing changed (already
+    clocked in, on leave, not staff). Never raises: a problem with
+    attendance must not keep anyone out of the system.
+    """
+    if not _clocks_with_login(user):
+        return None
+    try:
+        return clock_in(user=user, source="login")
+    except ClockInRefused:
+        return None
+    except Exception:  # noqa: BLE001 - see docstring
+        logger.exception("Could not clock in user %s on sign-in", user.pk)
+        return None
+
+
+def clock_out_on_logout(user):
+    """Clock a staff member out because they signed out.
+
+    Returns the attendance row, or None when they were not clocked in.
+    Never raises: signing out always works.
+    """
+    if not _clocks_with_login(user):
+        return None
+    try:
+        return clock_out(user=user, source="logout")
+    except ClockOutRefused:
+        return None
+    except Exception:  # noqa: BLE001 - see docstring
+        logger.exception("Could not clock out user %s on sign-out", user.pk)
+        return None
+
+
 __all__ = [
     "clock_in",
+    "clock_in_on_login",
     "clock_out",
+    "clock_out_on_logout",
     "file_leave_attendance",
     "open_shift",
     "record_attendance",

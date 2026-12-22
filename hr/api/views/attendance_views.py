@@ -10,6 +10,10 @@ Row visibility:
       Admin by default): see all attendance records and the board.
     - Everyone else: sees only their own.
 
+Signing in clocks staff in and signing out clocks them out (see
+accounts/api/views/auth_views.py). The endpoints below are for someone
+who is still signed in from an earlier day, and for HR.
+
 Self-service (every signed-in staff member):
     GET  /hr/attendance/today/      my clock-in state for today
     POST /hr/attendance/clock-in/   clock in now (server time)

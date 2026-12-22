@@ -8,6 +8,7 @@ under the looser "token" scope (the app refreshes in the background).
 from django.contrib.auth import get_user_model
 from rest_framework import exceptions
 from rest_framework.throttling import ScopedRateThrottle
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenObtainSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from django.contrib.auth.models import update_last_login
@@ -29,6 +30,7 @@ from accounts.services.sign_in_security import (
 from accounts.api.token_cookie import clear_refresh_cookie, move_refresh_to_cookie, refresh_from_request
 from accounts.services import two_factor
 from core.exceptions import AuthenticationError
+from hr.services import clock_in_on_login, clock_out_on_logout
 
 User = get_user_model()
 
@@ -67,7 +69,14 @@ class LoginSerializer(TokenObtainPairSerializer):
         clear_sign_in_failures(username)
         if two_factor.two_factor_enabled(self.user):
             return {"two_factor_required": True, "challenge": two_factor.make_challenge(self.user)}
-        return issue_tokens(self.user)
+        return sign_in(self.user)
+
+
+def sign_in(user):
+    """A completed sign-in: tokens, and staff are clocked in."""
+    tokens = issue_tokens(user)
+    clock_in_on_login(user)
+    return tokens
 
 
 def issue_tokens(user):
@@ -107,7 +116,7 @@ class TwoFactorLoginView(APIView):
                 raise _locked_error(lockout_minutes_left(user.username))
             raise AuthenticationError(message="That code is not right. Try the newest code.", code="TWO_FACTOR_CODE_WRONG")
         clear_sign_in_failures(user.username)
-        return move_refresh_to_cookie(Response(issue_tokens(user), status=status.HTTP_200_OK))
+        return move_refresh_to_cookie(Response(sign_in(user), status=status.HTTP_200_OK))
 
 
 class _AuthThrottled:
@@ -142,18 +151,34 @@ class RefreshView(_TokenThrottled, TokenRefreshView):
 
 
 class LogoutView(_TokenThrottled, TokenBlacklistView):
-    """Revoke the refresh token and drop the cookie. Always succeeds, so
-    signing out never gets stuck on an already-dead session."""
+    """Clock staff out, revoke the refresh token and drop the cookie.
+    Always succeeds, so signing out never gets stuck on an already-dead
+    session. ``clocked_out_at`` is the clock-out time, or null."""
 
     def post(self, request, *args, **kwargs):
         token = refresh_from_request(request)
+        user = self._session_user(token)
+        att = clock_out_on_logout(user) if user is not None else None
         if token:
             serializer = self.get_serializer(data={"refresh": token})
             try:
                 serializer.is_valid(raise_exception=True)
             except Exception:  # noqa: BLE001 - already invalid is fine
                 pass
-        return clear_refresh_cookie(Response({}, status=status.HTTP_200_OK))
+        body = {"clocked_out_at": att.check_out.strftime("%H:%M") if att else None}
+        return clear_refresh_cookie(Response(body, status=status.HTTP_200_OK))
+
+    @staticmethod
+    def _session_user(token):
+        """Whose session this is. Only a live refresh token counts, so an
+        already signed-out one cannot clock anybody out."""
+        if not token:
+            return None
+        try:
+            user_id = RefreshToken(token)[jwt_settings.USER_ID_CLAIM]
+        except (TokenError, KeyError):
+            return None
+        return User.objects.select_related("role").filter(**{jwt_settings.USER_ID_FIELD: user_id}).first()
 
 
 # ------------------------------------------------------------ passwords
