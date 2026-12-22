@@ -178,7 +178,8 @@ def _todos(user, caps):
 
     # Presenters: own slots that have ended but were not logged as aired.
     own_unlogged = slots.filter(presenter=user, scheduled_end__lt=now, completion_logged_at__isnull=True,
-                                scheduled_end__gte=now - timedelta(days=14))
+                                scheduled_end__gte=now - timedelta(days=14)).exclude(
+                                    clearance_status=ClearanceStatus.BLOCKED)
     if slots.filter(presenter=user).exists():
         items.append({"key": "my_slots_log", "label": "My slots to mark as aired", "count": own_unlogged.count(),
                       "route": "/presenter", "tone": "red", "hint": "Ended in the last 14 days"})
@@ -391,7 +392,10 @@ def _programs(days):
     upcoming = (slots.filter(scheduled_start__gte=now).select_related("program", "client", "presenter")
                 .order_by("scheduled_start")[:8])
     aired = in_period.filter(completion_logged_at__isnull=False).count()
-    due = in_period.filter(scheduled_end__lt=now).count()
+    # A slot taken off air was not meant to run, so it is neither due nor missed.
+    past = in_period.filter(scheduled_end__lt=now).exclude(clearance_status=ClearanceStatus.BLOCKED)
+    due = past.count()
+    missed = past.filter(completion_logged_at__isnull=True).count()
     return {
         "programs_total": programs.count(),
         "programs_approved": by_approval.get(ApprovalStatus.APPROVED, 0),
@@ -400,8 +404,8 @@ def _programs(days):
         "slots_period": in_period.count(),
         "slots_today": slots.filter(scheduled_start__gte=today_start, scheduled_start__lt=today_end).count(),
         "slots_aired": aired,
-        "slots_missed": in_period.filter(scheduled_end__lt=now, completion_logged_at__isnull=True).count(),
-        "on_air_rate": round(aired * 100 / due) if due else None,
+        "slots_missed": missed,
+        "on_air_rate": round((due - missed) * 100 / due) if due else None,
         "slots_uncleared": slots.filter(scheduled_start__gte=now, clearance_status=ClearanceStatus.PENDING).count(),
         "awaiting_customer": slots.filter(completion_logged_at__isnull=False,
                                           customer_confirmation_status=CustomerConfirmationStatus.PENDING).count(),
