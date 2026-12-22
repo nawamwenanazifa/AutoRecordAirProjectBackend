@@ -34,6 +34,8 @@ from clients.models import Client
 from core.constants.choices import ApprovalStatus
 from core.exceptions import PermissionDenied, ValidationError
 from core.services.audit import record_audit_log
+from notifications.constants import NotificationPriority
+from notifications.services import notify_user
 from programs.constants import (
     ClearanceStatus,
     ConfirmationChannel,
@@ -45,6 +47,7 @@ from programs.exceptions import (
     CustomerConfirmationLocked,
     EnrollmentNotSchedulable,
     AirtimeOverlap,
+    AirtimeSlotAlreadyBlocked,
     AirtimeSlotAlreadyCleared,
     AirtimeSlotNotCleared,
     AirtimeSlotNotFound,
@@ -312,9 +315,10 @@ def clear_airtime_slot(*, slot_id, actor):
     slot.clearance_status = ClearanceStatus.CLEARED
     slot.cleared_by = actor
     slot.cleared_at = timezone.now()
+    slot.block_reason = ""
     slot.updated_by = actor
     slot.save(update_fields=[
-        "clearance_status", "cleared_by", "cleared_at",
+        "clearance_status", "cleared_by", "cleared_at", "block_reason",
         "updated_by", "updated_at",
     ])
     record_audit_log(
@@ -343,6 +347,151 @@ def clear_airtime_booking(*, slot_id, actor):
     for pk in pending:
         clear_airtime_slot(slot_id=pk, actor=actor)
     return _get_slot(slot_id)
+
+
+def _notify_presenter(presenter, slot, *, title, message, actor, priority=NotificationPriority.NORMAL):
+    if presenter is None or presenter.pk == actor.pk:
+        return
+    notify_user(
+        recipient=presenter, actor=actor, title=title, message=message,
+        link="/presenter", priority=priority,
+        entity="programs.AirtimeSlot", entity_id=slot.pk,
+    )
+
+
+def _when(value):
+    return timezone.localtime(value).strftime("%a %d %b, %H:%M")
+
+
+@transaction.atomic
+def block_airtime_slot(*, slot_id, reason, actor):
+    """Take a slot off air until someone clears it again.
+
+    A blocked slot cannot be logged as aired. Clearing it runs the §2.E
+    gates again, so it only goes back on air if it still qualifies.
+
+    Raises:
+        AirtimeSlotNotFound
+        AirtimeSlotAlreadyCompleted — it already went to air
+        AirtimeSlotAlreadyBlocked
+    """
+    slot = _lock_slot(slot_id)
+    if slot.completion_logged_at is not None:
+        raise AirtimeSlotAlreadyCompleted()
+    if slot.clearance_status == ClearanceStatus.BLOCKED:
+        raise AirtimeSlotAlreadyBlocked()
+
+    previous = slot.clearance_status
+    slot.clearance_status = ClearanceStatus.BLOCKED
+    slot.cleared_by = None
+    slot.cleared_at = None
+    slot.block_reason = reason
+    slot.updated_by = actor
+    slot.save(update_fields=[
+        "clearance_status", "cleared_by", "cleared_at", "block_reason",
+        "updated_by", "updated_at",
+    ])
+    record_audit_log(
+        actor=actor,
+        action="airtime_slot.blocked",
+        entity="programs.AirtimeSlot",
+        entity_id=slot.pk,
+        extra={"reason": reason, "previous_status": previous},
+    )
+    _notify_presenter(
+        slot.presenter or slot.program.presenter, slot, actor=actor, priority=NotificationPriority.HIGH,
+        title=f"Off air: {slot.program.name}",
+        message=f"Do not air {slot.client.display_name} on {_when(slot.scheduled_start)}. Reason: {reason}",
+    )
+    return slot
+
+
+@transaction.atomic
+def change_airtime_slot(*, slot_id, actor, scheduled_start=None, scheduled_end=None, presenter=None, ad_copy=None):
+    """Move one airing, give it to another presenter, or correct its script.
+
+    Only what is passed changes. A new time must be in the future and runs
+    the §2.E gates again for the new date; that also covers a missed
+    airing being given a new time. The slot keeps its clearance, because
+    only people who may clear a slot may change it.
+
+    Raises:
+        AirtimeSlotNotFound
+        AirtimeSlotAlreadyCompleted
+        ValidationError — the new time has already passed
+        ProgramNotApproved / ClientNotActive / PaymentGateNotSatisfied
+        AirtimeOverlap — the presenter is busy at that time
+    """
+    slot = _lock_slot(slot_id)
+    if slot.completion_logged_at is not None:
+        raise AirtimeSlotAlreadyCompleted()
+
+    old_presenter = slot.presenter
+    old_start = slot.scheduled_start
+    start = scheduled_start or slot.scheduled_start
+    end = scheduled_end or start + (slot.scheduled_end - slot.scheduled_start)
+    new = {
+        "scheduled_start": start,
+        "scheduled_end": end,
+        "presenter": presenter or slot.presenter,
+        "ad_copy": slot.ad_copy if ad_copy is None else ad_copy,
+    }
+    changed = [field for field, value in new.items() if getattr(slot, field) != value]
+    if not changed:
+        return slot
+
+    moved = "scheduled_start" in changed or "scheduled_end" in changed
+    if end <= start:
+        raise ValidationError(message="The end time must be after the start time.")
+    if moved and start < timezone.now():
+        raise ValidationError(message="Choose a time that has not passed yet.")
+    for field in changed:
+        setattr(slot, field, new[field])
+    if moved:
+        _assert_still_airable(slot)
+    if slot.presenter is not None and (moved or "presenter" in changed):
+        if AirtimeSlot.objects.overlapping(
+            start, end, presenter=slot.presenter, exclude_pk=slot.pk,
+        ).exists():
+            raise AirtimeOverlap()
+
+    slot.updated_by = actor
+    slot.save(update_fields=[*changed, "updated_by", "updated_at"])
+    record_audit_log(
+        actor=actor,
+        action="airtime_slot.changed",
+        entity="programs.AirtimeSlot",
+        entity_id=slot.pk,
+        extra={
+            "changed": changed,
+            "previous_start": old_start.isoformat(),
+            "scheduled_start": start.isoformat(),
+            "previous_presenter_id": old_presenter.pk if old_presenter else None,
+            "presenter_id": slot.presenter_id,
+        },
+    )
+
+    what = f"{slot.program.name} for {slot.client.display_name}"
+    if "presenter" in changed:
+        _notify_presenter(
+            old_presenter, slot, actor=actor, title="An airing was given to someone else",
+            message=f"You no longer present {what} on {_when(old_start)}.",
+        )
+        _notify_presenter(
+            slot.presenter, slot, actor=actor, title="New airing for you",
+            message=f"You present {what} on {_when(start)}.",
+        )
+    elif moved:
+        _notify_presenter(
+            slot.presenter or slot.program.presenter, slot, actor=actor, title="Airing moved",
+            message=f"{what} moved from {_when(old_start)} to {_when(start)}.",
+        )
+    else:
+        _notify_presenter(
+            slot.presenter or slot.program.presenter, slot, actor=actor, title="Script changed",
+            message=f"The script for {what} on {_when(start)} was changed.",
+        )
+    return slot
 
 
 @transaction.atomic
@@ -442,6 +591,8 @@ def record_customer_confirmation(
 
 
 __all__ = [
+    "block_airtime_slot",
+    "change_airtime_slot",
     "clear_airtime_booking",
     "clear_airtime_slot",
     "record_customer_confirmation",

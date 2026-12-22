@@ -3,6 +3,7 @@ from core.constants.roles.roles import (
     ACCOUNTANT,
     ADMIN,
     BROADCAST_ENGINEER,
+    CLIENT,
     DIRECTOR,
     FINANCE,
     FINANCE_MANAGER,
@@ -36,6 +37,7 @@ ROLE_DISPLAY_NAMES = {
     MARKETING_OFFICER: "Marketing Officer",
     BROADCAST_ENGINEER: "Broadcast Engineer",
     HR_OFFICER: "HR Officer",
+    CLIENT: "Client",
     RECEPTION: "Reception / Front Desk / Cashier",
 }
 

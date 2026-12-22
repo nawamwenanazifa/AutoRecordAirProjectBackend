@@ -32,6 +32,7 @@ from core.access import (
     role_capabilities,
 )
 from core.access.capabilities import LOCKED_ROLE_GRANTS
+from core.constants.roles import CLIENT
 from core.constants.roles.display_names import ROLE_DISPLAY_NAMES
 from core.permissions import Capability
 from core.services.audit import record_audit_log
@@ -72,7 +73,7 @@ class UserPermissionViewSet(viewsets.ViewSet):
     def roles(self, request):
         """GET /permissions/roles/ — what each role can do, and whether that
         is the default or a saved change."""
-        roles = list(Role.objects.order_by("name"))
+        roles = list(Role.objects.exclude(name=CLIENT).order_by("name"))
         overrides = dict(
             ((name, code), granted)
             for name, code, granted in RolePermission.objects.values_list("role__name", "code", "granted")

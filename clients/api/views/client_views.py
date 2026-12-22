@@ -1,5 +1,6 @@
 from django.db import transaction
-from rest_framework import viewsets
+from django.shortcuts import get_object_or_404
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -9,6 +10,11 @@ from clients.api.serializers import (
     ClientListSerializer,
     ClientStatusActionSerializer,
     ClientStatusChangeSerializer,
+)
+from clients.api.serializers.portal_serializers import (
+    PortalLoginCreateSerializer,
+    PortalLoginSerializer,
+    PortalPasswordSerializer,
 )
 from clients.constants import ClientStatus
 from clients.selectors.client_activity import client_activity
@@ -20,9 +26,16 @@ from clients.services.client_service import (
     snapshot,
     transition_client_status,
 )
+from clients.services.portal_login_service import (
+    create_portal_login,
+    list_portal_logins,
+    remove_portal_login,
+    reset_portal_password,
+)
 from clients.api.permissions import (
     CanChangeClientStatus,
     CanDeleteClients,
+    CanManageClientLogins,
     CanViewClientActivity,
     CanViewClients,
     CanWriteClients,
@@ -47,6 +60,8 @@ class ClientViewSet(viewsets.ModelViewSet):
             return [CanWriteClients()]
         if self.action == "activity":
             return [CanViewClientActivity()]
+        if self.action in {"logins", "create_login", "login_password", "remove_login"}:
+            return [CanManageClientLogins()]
         return [CanViewClients()]
 
     def get_queryset(self):
@@ -96,3 +111,43 @@ class ClientViewSet(viewsets.ModelViewSet):
         the client record, its contacts, bookings, invoices and payments."""
         page = self.paginate_queryset(client_activity(self.get_object()))
         return self.get_paginated_response(AuditLogSerializer(page, many=True).data)
+
+    # --- the client's own logins to the client portal -----------------------
+    @action(detail=True, methods=["get"])
+    def logins(self, request, pk=None):
+        """GET /clients/{id}/logins/ - who can sign in as this client."""
+        return Response(PortalLoginSerializer(list_portal_logins(self.get_object()), many=True).data)
+
+    @logins.mapping.post
+    def create_login(self, request, pk=None):
+        """POST /clients/{id}/logins/ {username, password}"""
+        client = self.get_object()
+        s = PortalLoginCreateSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = create_portal_login(client=client, actor=request.user, **s.validated_data)
+        return Response(PortalLoginSerializer(user).data, status=status.HTTP_201_CREATED)
+
+    def _login(self, client, user_id):
+        return get_object_or_404(list_portal_logins(client), pk=user_id)
+
+    @action(detail=True, methods=["post"], url_path=r"logins/(?P<user_id>\d+)/set-password")
+    def login_password(self, request, pk=None, user_id=None):
+        """POST /clients/{id}/logins/{user_id}/set-password/ {password}"""
+        client = self.get_object()
+        s = PortalPasswordSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = reset_portal_password(
+            client=client, user=self._login(client, user_id), actor=request.user, **s.validated_data,
+        )
+        return Response(PortalLoginSerializer(user).data)
+
+    @action(detail=True, methods=["post"], url_path=r"logins/(?P<user_id>\d+)/remove")
+    def remove_login(self, request, pk=None, user_id=None):
+        """POST /clients/{id}/logins/{user_id}/remove/ {reason} - they are
+        signed out and can no longer sign in; the history is kept."""
+        client = self.get_object()
+        user = remove_portal_login(
+            client=client, user=self._login(client, user_id), actor=request.user,
+            reason=str(request.data.get("reason", "") or "")[:500],
+        )
+        return Response(PortalLoginSerializer(user).data)

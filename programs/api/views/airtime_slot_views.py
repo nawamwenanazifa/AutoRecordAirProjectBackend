@@ -10,7 +10,8 @@ deliberate reason for this: the create path is where the payment gate
 must fire, and exposing a plain ModelViewSet create would let a
 scheduling request bypass the gate.
 """
-from datetime import timedelta
+from collections import Counter
+from datetime import date, timedelta
 
 from django.db.models import Q
 from django.utils import timezone
@@ -21,23 +22,30 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from clients.selectors.portal import is_portal_user, own_records
 from core.access import user_has_capability
 from programs.api.filters import AirtimeSlotFilter
 from programs.api.permissions import (
     CanScheduleAirtime,
     CanClearAirtime,
     CanLogCompletion,
+    CanViewAllAirtime,
 )
 from programs.api.serializers import (
     AirtimeBookingCreateSerializer,
+    AirtimeSlotBlockSerializer,
+    AirtimeSlotChangeSerializer,
     AirtimeSlotCreateSerializer,
     AirtimeSlotDetailSerializer,
     AirtimeSlotListSerializer,
+    RunningOrderSlotSerializer,
 )
 from programs.models import AirtimeSlot
-from programs.selectors import for_presenter, list_airtime_slots
+from programs.selectors import for_presenter, list_airtime_slots, running_order
 from programs.services import (
+    block_airtime_slot,
     book_airtime,
+    change_airtime_slot,
     clear_airtime_booking,
     clear_airtime_slot,
     create_airtime_slot,
@@ -59,8 +67,8 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
         qs = super().get_queryset()
         
         # 1. Client portal users
-        if user.role and user.role.name == "client" and user.client:
-            return qs.filter(client=user.client)
+        if is_portal_user(user):
+            return own_records(qs, user)
             
         # 2. Presenters see their directly assigned or program-assigned slots
         # for today and the next seven days.
@@ -84,16 +92,43 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
             return AirtimeSlotCreateSerializer
         if self.action == "book":
             return AirtimeBookingCreateSerializer
+        if self.action == "block":
+            return AirtimeSlotBlockSerializer
+        if self.action == "change":
+            return AirtimeSlotChangeSerializer
         return AirtimeSlotDetailSerializer
 
     def get_permissions(self):
         if self.action in {"schedule", "book"}:
             return [CanScheduleAirtime()]
-        if self.action == "clear":
+        if self.action == "on_air":
+            return [CanViewAllAirtime()]
+        if self.action in {"clear", "block", "change"}:
             return [CanClearAirtime()]
         if self.action == "complete":
             return [CanLogCompletion()]
         return [IsAuthenticated()]
+
+    @action(detail=False, methods=["get"], url_path="on-air")
+    def on_air(self, request):
+        """GET /programs/airtime-slots/on-air/?date=YYYY-MM-DD — the day's
+        running order (today by default), whole and unpaginated."""
+        raw = request.query_params.get("date")
+        try:
+            day = date.fromisoformat(raw) if raw else timezone.localdate()
+        except ValueError:
+            return Response({"error": "Give the date as YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
+        now = timezone.now()
+        slots = RunningOrderSlotSerializer(
+            running_order(day=day), many=True, context={"request": request, "now": now},
+        ).data
+        return Response({
+            "date": day,
+            "is_today": day == timezone.localdate(),
+            "now": now,
+            "counts": Counter(slot["state"] for slot in slots),
+            "slots": slots,
+        })
 
     @action(detail=False, methods=["post"])
     def schedule(self, request):
@@ -163,6 +198,22 @@ class AirtimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
         """
         clear = clear_airtime_booking if request.data.get("whole_booking") is True else clear_airtime_slot
         slot = clear(slot_id=pk, actor=request.user)
+        return Response(AirtimeSlotDetailSerializer(slot, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"])
+    def block(self, request, pk=None):
+        """POST /programs/airtime-slots/{id}/block/ — take it off air."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        slot = block_airtime_slot(slot_id=pk, actor=request.user, **serializer.validated_data)
+        return Response(AirtimeSlotDetailSerializer(slot, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"])
+    def change(self, request, pk=None):
+        """POST /programs/airtime-slots/{id}/change/ — new time, presenter or script."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        slot = change_airtime_slot(slot_id=pk, actor=request.user, **serializer.validated_data)
         return Response(AirtimeSlotDetailSerializer(slot, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], parser_classes=[MultiPartParser, FormParser, JSONParser])

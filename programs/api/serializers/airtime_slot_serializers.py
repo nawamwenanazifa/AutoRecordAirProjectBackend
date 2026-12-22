@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 
 from programs.constants import BookingFrequency
 from programs.models import AirtimeSlot
+from programs.selectors import on_air_state
 
 User = get_user_model()
 
@@ -63,7 +64,19 @@ class ScheduleDetailsMixin(serializers.Serializer):
         return terms.times if terms else []
 
 
-class AirtimeSlotListSerializer(ScheduleDetailsMixin, serializers.ModelSerializer):
+class StaffNotesMixin(serializers.Serializer):
+    """Internal notes about a slot: left out for the client portal."""
+    block_reason = serializers.SerializerMethodField()
+
+    def _is_client_portal(self):
+        role = getattr(getattr(self.context.get("request"), "user", None), "role", None)
+        return getattr(role, "name", None) == "client"
+
+    def get_block_reason(self, obj):
+        return "" if self._is_client_portal() else obj.block_reason
+
+
+class AirtimeSlotListSerializer(ScheduleDetailsMixin, StaffNotesMixin, serializers.ModelSerializer):
     program_name = serializers.CharField(source="program.name", read_only=True)
     client_display = serializers.CharField(source="client.display_name", read_only=True)
     presenter_name = serializers.CharField(
@@ -81,7 +94,7 @@ class AirtimeSlotListSerializer(ScheduleDetailsMixin, serializers.ModelSerialize
             "enrollment", "product_name",
             "presenter", "presenter_name",
             "scheduled_start", "scheduled_end",
-            "clearance_status", "clearance_status_display",
+            "clearance_status", "clearance_status_display", "block_reason",
             "completion_logged_at",
             "customer_confirmation_status",
             "ad_copy",
@@ -90,7 +103,18 @@ class AirtimeSlotListSerializer(ScheduleDetailsMixin, serializers.ModelSerialize
         ]
 
 
-class AirtimeSlotDetailSerializer(ScheduleDetailsMixin, serializers.ModelSerializer):
+class RunningOrderSlotSerializer(AirtimeSlotListSerializer):
+    """One line of the day's running order; the view passes ``now``."""
+    state = serializers.SerializerMethodField()
+
+    class Meta(AirtimeSlotListSerializer.Meta):
+        fields = [*AirtimeSlotListSerializer.Meta.fields, "state"]
+
+    def get_state(self, obj):
+        return on_air_state(obj, self.context["now"])
+
+
+class AirtimeSlotDetailSerializer(ScheduleDetailsMixin, StaffNotesMixin, serializers.ModelSerializer):
     client_code = serializers.CharField(source="client.client_code", read_only=True)
     program_category = serializers.CharField(source="program.category.name", read_only=True)
     producer_name = serializers.CharField(
@@ -123,7 +147,7 @@ class AirtimeSlotDetailSerializer(ScheduleDetailsMixin, serializers.ModelSeriali
             "presenter", "presenter_name",
             "scheduled_start", "scheduled_end",
             "clearance_status", "clearance_status_display",
-            "cleared_by", "cleared_by_name", "cleared_at",
+            "cleared_by", "cleared_by_name", "cleared_at", "block_reason",
             "completion_logged_at", "completion_notes",
             "completed_by", "completed_by_name",
             "created_at", "updated_at",
@@ -142,10 +166,7 @@ class AirtimeSlotDetailSerializer(ScheduleDetailsMixin, serializers.ModelSeriali
 
 
     def get_instructions(self, obj):
-        """Internal notes for the studio: left out for the client portal."""
-        request = self.context.get("request")
-        role = getattr(getattr(request, "user", None), "role", None)
-        if obj.booking is None or getattr(role, "name", None) == "client":
+        if obj.booking is None or self._is_client_portal():
             return ""
         return obj.booking.instructions
 
@@ -207,6 +228,21 @@ class AirtimeSlotCreateSerializer(serializers.Serializer):
                 {"scheduled_end": "Must be after scheduled_start."}
             )
         return attrs
+
+
+class AirtimeSlotBlockSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=255)
+
+
+class AirtimeSlotChangeSerializer(serializers.Serializer):
+    """Input for change_airtime_slot. Leave out what stays the same; a new
+    start without an end keeps the slot's length."""
+    scheduled_start = serializers.DateTimeField(required=False)
+    scheduled_end = serializers.DateTimeField(required=False)
+    presenter = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(is_active=True).exclude(role__name="client"), required=False,
+    )
+    ad_copy = serializers.CharField(required=False, allow_blank=True)
 
 
 class ShowLogSerializer(ScheduleDetailsMixin, serializers.ModelSerializer):

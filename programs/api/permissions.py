@@ -9,6 +9,7 @@ Role-based, following §2.B, §2.E and §4:
     Approve or reject programs (scheduling approval) Programs Director, Station Manager, Director, Admin
     Schedule airtime                                  the above + Production Manager
     Clear a slot to air                               the above (not Production Manager)
+    Take a slot off air, move it, change its presenter    the above (not Production Manager)
     Log that a slot aired                             the above + Presenter, Producer (own slots only)
     Delete a program                                  Director, Station Manager, Admin
 
@@ -23,6 +24,7 @@ CanDeleteProgram = Capability("program.delete")
 CanApproveProgram = Capability("program.approve")
 CanScheduleAirtime = Capability("airtime.schedule")
 CanClearAirtime = Capability("airtime.clear")
+CanViewAllAirtime = Capability("airtime.view_all")
 CanLogCompletion = Capability("airtime.log_completion")
 CanViewShowLogs = Capability("showlog.view")
 CanConfirmShow = Capability("showlog.confirm")
@@ -37,4 +39,5 @@ __all__ = [
     "CanLogCompletion",
     "CanScheduleAirtime",
     "CanUpdateProgram",
+    "CanViewAllAirtime",
 ]

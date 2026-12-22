@@ -80,6 +80,10 @@ class AirtimeSlot(BaseModel):
         null=True, blank=True, on_delete=models.SET_NULL,
     )
     cleared_at = models.DateTimeField(null=True, blank=True)
+    block_reason = models.CharField(
+        max_length=255, blank=True, default="",
+        help_text="Why a blocked slot was taken off air.",
+    )
 
     # §2.E step 9 'Completion logged'
     completion_logged_at = models.DateTimeField(null=True, blank=True)
