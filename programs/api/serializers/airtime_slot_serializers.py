@@ -2,14 +2,69 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 
+from programs.constants import BookingFrequency
 from programs.models import AirtimeSlot
 
 User = get_user_model()
 
 
-class AirtimeSlotListSerializer(serializers.ModelSerializer):
-    program_name = serializers.CharField(source="program.name", read_only=True)
+SCHEDULE_FIELDS = [
+    "duration_seconds", "frequency", "frequency_display",
+    "period_start", "period_end", "weekdays", "times",
+    "booking", "airing_number", "total_airings",
+    "product_name", "product_category", "order_quantity",
+]
+
+
+class ScheduleDetailsMixin(serializers.Serializer):
+    """How a slot was booked: frequency, duration, period, days and times.
+
+    Read from the booking the slot belongs to. A slot scheduled on its own
+    falls back to the client's order, and is blank if it has neither.
+    """
+    duration_seconds = serializers.IntegerField(read_only=True)
+    frequency = serializers.SerializerMethodField()
+    frequency_display = serializers.SerializerMethodField()
+    period_start = serializers.SerializerMethodField()
+    period_end = serializers.SerializerMethodField()
+    weekdays = serializers.JSONField(source="booking.weekdays", read_only=True, default=list)
+    times = serializers.SerializerMethodField()
+    total_airings = serializers.IntegerField(source="booking.total_airings", read_only=True, default=None)
     product_name = serializers.CharField(source="enrollment.product.name", read_only=True, default=None)
+    product_category = serializers.CharField(
+        source="enrollment.product.get_category_display", read_only=True, default=None,
+    )
+    order_quantity = serializers.IntegerField(source="enrollment.quantity", read_only=True, default=None)
+
+    @staticmethod
+    def _terms(obj):
+        return obj.booking or obj.enrollment
+
+    def get_frequency(self, obj):
+        terms = self._terms(obj)
+        return terms.frequency if terms else None
+
+    def get_frequency_display(self, obj):
+        terms = self._terms(obj)
+        return terms.get_frequency_display() if terms else None
+
+    def get_period_start(self, obj):
+        if obj.booking:
+            return obj.booking.period_start
+        return obj.enrollment.booking_start if obj.enrollment else None
+
+    def get_period_end(self, obj):
+        if obj.booking:
+            return obj.booking.period_end
+        return obj.enrollment.booking_end if obj.enrollment else None
+
+    def get_times(self, obj):
+        terms = self._terms(obj)
+        return terms.times if terms else []
+
+
+class AirtimeSlotListSerializer(ScheduleDetailsMixin, serializers.ModelSerializer):
+    program_name = serializers.CharField(source="program.name", read_only=True)
     client_display = serializers.CharField(source="client.display_name", read_only=True)
     presenter_name = serializers.CharField(
         source="presenter.get_full_name", read_only=True,
@@ -31,10 +86,20 @@ class AirtimeSlotListSerializer(serializers.ModelSerializer):
             "customer_confirmation_status",
             "ad_copy",
             "completion_proof", # <-- ADDED
+            *(f for f in SCHEDULE_FIELDS if f != "product_name"),
         ]
 
 
-class AirtimeSlotDetailSerializer(serializers.ModelSerializer):
+class AirtimeSlotDetailSerializer(ScheduleDetailsMixin, serializers.ModelSerializer):
+    client_code = serializers.CharField(source="client.client_code", read_only=True)
+    program_category = serializers.CharField(source="program.category.name", read_only=True)
+    producer_name = serializers.CharField(
+        source="program.producer.get_full_name", read_only=True, default=None,
+    )
+    scheduled_by_name = serializers.CharField(
+        source="created_by.get_full_name", read_only=True, default=None,
+    )
+    instructions = serializers.SerializerMethodField()
     program_name = serializers.CharField(source="program.name", read_only=True)
     client_display = serializers.CharField(source="client.display_name", read_only=True)
     presenter_name = serializers.CharField(
@@ -64,6 +129,9 @@ class AirtimeSlotDetailSerializer(serializers.ModelSerializer):
             "created_at", "updated_at",
             "ad_copy",
             "completion_proof", # <-- ADDED
+            "client_code", "program_category", "producer_name",
+            "scheduled_by_name", "instructions", "enrollment",
+            *SCHEDULE_FIELDS,
         ]
         read_only_fields = [
             "id",
@@ -71,6 +139,50 @@ class AirtimeSlotDetailSerializer(serializers.ModelSerializer):
             "completion_logged_at", "completion_notes", "completed_by",
             "created_at", "updated_at",
         ]
+
+
+    def get_instructions(self, obj):
+        """Internal notes for the studio: left out for the client portal."""
+        request = self.context.get("request")
+        role = getattr(getattr(request, "user", None), "role", None)
+        if obj.booking is None or getattr(role, "name", None) == "client":
+            return ""
+        return obj.booking.instructions
+
+
+class AirtimeBookingCreateSerializer(serializers.Serializer):
+    """Input for the book_airtime service: a whole booking at once."""
+    program = serializers.UUIDField()
+    client = serializers.UUIDField()
+    enrollment = serializers.UUIDField(required=False, allow_null=True)
+    presenter = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(), required=False, allow_null=True,
+    )
+    frequency = serializers.ChoiceField(choices=BookingFrequency.choices)
+    period_start = serializers.DateField()
+    period_end = serializers.DateField(required=False, allow_null=True)
+    weekdays = serializers.ListField(
+        child=serializers.IntegerField(min_value=0, max_value=6), required=False, default=list,
+    )
+    times = serializers.ListField(
+        child=serializers.TimeField(), allow_empty=False, max_length=48,
+    )
+    duration_seconds = serializers.IntegerField(min_value=1, max_value=24 * 60 * 60)
+    ad_copy = serializers.CharField(required=False, allow_blank=True, default="")
+    instructions = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        if attrs["frequency"] == BookingFrequency.ONCE:
+            attrs["period_end"] = attrs["period_start"]
+        elif attrs.get("period_end") is None:
+            raise serializers.ValidationError({"period_end": "Enter the last date of the booking."})
+        elif attrs["period_end"] < attrs["period_start"]:
+            raise serializers.ValidationError(
+                {"period_end": "The end date must be on or after the start date."}
+            )
+        elif (attrs["period_end"] - attrs["period_start"]).days > 3660:
+            raise serializers.ValidationError({"period_end": "A booking can run for at most ten years."})
+        return attrs
 
 
 class AirtimeSlotCreateSerializer(serializers.Serializer):
@@ -97,13 +209,12 @@ class AirtimeSlotCreateSerializer(serializers.Serializer):
         return attrs
 
 
-class ShowLogSerializer(serializers.ModelSerializer):
+class ShowLogSerializer(ScheduleDetailsMixin, serializers.ModelSerializer):
     """One row of a customer's show log: a booked airing, whether it
     aired, the proof, and whether the customer confirmed it."""
     client_display = serializers.CharField(source="client.display_name", read_only=True)
     client_code = serializers.CharField(source="client.client_code", read_only=True)
     program_name = serializers.CharField(source="program.name", read_only=True)
-    product_name = serializers.CharField(source="enrollment.product.name", read_only=True, default=None)
     presenter_name = serializers.CharField(source="presenter.get_full_name", read_only=True, default=None)
     completed_by_name = serializers.CharField(source="completed_by.get_full_name", read_only=True, default=None)
     customer_confirmation_status_display = serializers.CharField(
@@ -132,6 +243,7 @@ class ShowLogSerializer(serializers.ModelSerializer):
             "customer_confirmed_at", "customer_contact_name",
             "customer_confirmation_channel", "customer_confirmation_channel_display",
             "customer_confirmation_note", "customer_confirmation_recorded_by_name",
+            *(f for f in SCHEDULE_FIELDS if f != "product_name"),
         ]
         read_only_fields = fields
 

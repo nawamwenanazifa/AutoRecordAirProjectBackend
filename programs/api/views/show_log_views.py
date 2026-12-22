@@ -48,7 +48,7 @@ class ShowLogViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         qs = AirtimeSlot.objects.select_related(
             "client", "program", "presenter", "completed_by",
-            "enrollment__product", "customer_confirmation_recorded_by",
+            "enrollment__product", "booking", "customer_confirmation_recorded_by",
         ).order_by("-scheduled_start")
         if self.action != "list" and self.action != "summary":
             return qs

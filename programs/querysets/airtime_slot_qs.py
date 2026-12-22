@@ -7,6 +7,14 @@ from programs.constants import ClearanceStatus
 
 class AirtimeSlotQuerySet(SoftDeleteQuerySet):
 
+    def with_details(self):
+        """Load everything the schedule screens show about a slot."""
+        return self.select_related(
+            "program__category", "program__producer", "client", "presenter",
+            "booking", "enrollment__product", "created_by",
+            "cleared_by", "completed_by",
+        )
+
     def pending_clearance(self):
         return self.filter(clearance_status=ClearanceStatus.PENDING)
 
