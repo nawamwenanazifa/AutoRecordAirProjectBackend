@@ -3,6 +3,8 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from core.migration_leftovers import set_aside
+
 
 class Migration(migrations.Migration):
 
@@ -12,6 +14,12 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        set_aside(
+            columns=[
+                ("finance_expense", "payment_method"),
+                ("finance_invoice", "department_id"),
+            ],
+        ),
         migrations.AddField(
             model_name="expense",
             name="payment_method",
