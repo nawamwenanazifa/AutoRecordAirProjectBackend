@@ -59,6 +59,7 @@ from requisitions.exceptions import (
     SelfApprovalForbidden,
 )
 from requisitions.models import Requisition, RequisitionStatusChange
+from requisitions.services.requisition_threshold_service import check_extra_approval
 
 
 # =============================================================================
@@ -488,6 +489,7 @@ def director_authorize(*, requisition_id, actor, comment=""):
     req = _get_requisition(requisition_id)
     _assert_status(req, RequisitionStatus.SENT_TO_DIRECTOR)
     _assert_actor_not_requester(req, actor)
+    check_extra_approval(req, director=actor)
     _check_budget(requisition=req, actor=actor)
 
     req.director = actor
@@ -554,7 +556,7 @@ def director_decline(*, requisition_id, actor, reason):
 # =============================================================================
 
 @transaction.atomic
-def execute_payment(*, requisition_id, actor, payment_reference):
+def execute_payment(*, requisition_id, actor, payment_reference, payment_method=""):
     """AUTHORIZED → PAYMENT_PROCESSED (§3 step 6).
 
     Raises:
@@ -584,9 +586,10 @@ def execute_payment(*, requisition_id, actor, payment_reference):
     req.payment_executed_by = actor
     req.payment_processed_at = timezone.now()
     req.payment_reference = payment_reference or ""
+    req.payment_method = payment_method
     req.save(update_fields=[
         "payment_executed_by", "payment_processed_at",
-        "payment_reference", "updated_at",
+        "payment_reference", "payment_method", "updated_at",
     ])
 
     req = _transition(

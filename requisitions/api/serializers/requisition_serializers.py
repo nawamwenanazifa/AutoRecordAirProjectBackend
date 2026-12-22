@@ -21,7 +21,34 @@ from requisitions.api.serializers.document_serializers import (
 from requisitions.api.serializers.status_change_serializers import (
     RequisitionStatusChangeSerializer,
 )
-from requisitions.models import Requisition
+from core.constants.choices import PaymentMethod
+from requisitions.constants import RequisitionStatus
+from requisitions.models import Requisition, RequisitionSettings
+from requisitions.selectors.requisition_selectors import usual_approval_days
+from requisitions.services import get_requisition_settings, needs_extra_approval
+
+# Who has to act next (§6 "Current department handling it").
+HANDLED_BY = {
+    RequisitionStatus.DRAFT: "Requester",
+    RequisitionStatus.SUBMITTED: "Finance",
+    RequisitionStatus.UNDER_FINANCE_REVIEW: "Finance",
+    RequisitionStatus.SENT_TO_STATION_MANAGER: "Station Manager",
+    RequisitionStatus.DECLINED_BY_STATION_MANAGER: "Finance",
+    RequisitionStatus.APPROVED_BY_STATION_MANAGER: "Finance",
+    RequisitionStatus.SENT_TO_DIRECTOR: "Director",
+    RequisitionStatus.DECLINED_BY_DIRECTOR: "Finance",
+    RequisitionStatus.AUTHORIZED: "Accountant",
+    RequisitionStatus.PAYMENT_PROCESSED: "Finance",
+}
+
+
+def with_whom(requisition, settings):
+    if (
+        requisition.status == RequisitionStatus.SENT_TO_DIRECTOR
+        and requisition.extra_approved_at is None and needs_extra_approval(requisition, settings)
+    ):
+        return "Extra approver"
+    return HANDLED_BY.get(requisition.status, "")
 
 
 class RequisitionListSerializer(serializers.ModelSerializer):
@@ -33,6 +60,13 @@ class RequisitionListSerializer(serializers.ModelSerializer):
     )
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     category_display = serializers.CharField(source="get_category_display", read_only=True)
+    with_whom = serializers.SerializerMethodField()
+
+    def get_with_whom(self, obj):
+        # One settings query for the whole page of rows.
+        if "requisition_settings" not in self.context:
+            self.context["requisition_settings"] = get_requisition_settings()
+        return with_whom(obj, self.context["requisition_settings"])
 
     class Meta:
         model = Requisition
@@ -41,8 +75,8 @@ class RequisitionListSerializer(serializers.ModelSerializer):
             "requester", "requester_name",
             "department", "department_name",
             "category", "category_display",
-            "amount_requested", "currency", "payee",
-            "status", "status_display",
+            "description", "amount_requested", "currency", "payee",
+            "status", "status_display", "with_whom",
             "created_at", "submitted_at",
         ]
 
@@ -63,6 +97,13 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
     director_name = serializers.CharField(
         source="director.get_full_name", read_only=True,
     )
+    extra_approver_name = serializers.CharField(
+        source="extra_approver.get_full_name", read_only=True,
+    )
+    with_whom = serializers.SerializerMethodField()
+    needs_extra_approval = serializers.SerializerMethodField()
+    usual_approval_days = serializers.SerializerMethodField()
+    payment_method_display = serializers.CharField(source="get_payment_method_display", read_only=True)
     payment_executed_by_name = serializers.CharField(
         source="payment_executed_by.get_full_name", read_only=True,
     )
@@ -92,15 +133,35 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             "submitted_at",
             "finance_reviewer", "finance_reviewer_name", "finance_reviewed_at",
             "station_manager", "station_manager_name", "sm_decided_at",
+            "extra_approver", "extra_approver_name", "extra_approved_at", "needs_extra_approval",
             "director", "director_name", "director_decided_at",
             "payment_executed_by", "payment_executed_by_name",
-            "payment_processed_at", "payment_reference",
-            "closed_at",
+            "payment_processed_at", "payment_reference", "payment_method", "payment_method_display",
+            "closed_at", "with_whom", "usual_approval_days",
             "is_open", "is_authorized", "is_paid",
             "comments", "status_history", "documents",
             "created_at", "updated_at",
         ]
         read_only_fields = fields
+
+    def get_needs_extra_approval(self, obj):
+        return needs_extra_approval(obj)
+
+    def get_with_whom(self, obj):
+        return with_whom(obj, get_requisition_settings())
+
+    def get_usual_approval_days(self, obj):
+        return usual_approval_days()
+
+
+class RequisitionSettingsSerializer(serializers.ModelSerializer):
+    updated_by_name = serializers.CharField(source="updated_by.get_full_name", read_only=True)
+
+    class Meta:
+        model = RequisitionSettings
+        fields = ["extra_approval_amount", "updated_at", "updated_by_name"]
+        read_only_fields = ["updated_at"]
+        extra_kwargs = {"extra_approval_amount": {"min_value": 1, "required": True}}
 
 
 class RequisitionCreateSerializer(serializers.Serializer):
@@ -123,6 +184,7 @@ class RequisitionUpdateDraftSerializer(serializers.Serializer):
     amount = serializers.DecimalField(
         max_digits=14, decimal_places=2, required=False,
     )
+    currency = serializers.CharField(required=False)
     department = serializers.UUIDField(required=False, allow_null=True)
     payee = serializers.CharField(required=False, allow_blank=True, max_length=200)
     budget_line = serializers.CharField(required=False, allow_blank=True)
@@ -143,4 +205,5 @@ class RequisitionActionBodySerializer(serializers.Serializer):
     """
     comment = serializers.CharField(required=False, allow_blank=True)
     reason = serializers.CharField(required=False, allow_blank=True)
-    payment_reference = serializers.CharField(required=False, allow_blank=True)
+    payment_reference = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    payment_method = serializers.ChoiceField(choices=PaymentMethod.choices, required=False)

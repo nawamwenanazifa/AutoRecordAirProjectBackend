@@ -21,10 +21,14 @@ from requisitions.models.requisition_document_model import (  # noqa: F401
 from requisitions.models.requisition_status_change_model import (  # noqa: F401
     RequisitionStatusChange,
 )
+from requisitions.models.requisition_settings_model import (  # noqa: F401
+    RequisitionSettings,
+)
 
 __all__ = [
     "Requisition",
     "RequisitionComment",
     "RequisitionDocument",
+    "RequisitionSettings",
     "RequisitionStatusChange",
 ]

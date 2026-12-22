@@ -7,10 +7,10 @@ Installed into the workflow at FinanceConfig.ready():
 
 * ``check_requisition_budget`` — "Budget validation before approval".
   Run when the Station Manager approves and when the Director
-  authorizes. If the requisition's department has an APPROVED budget
-  covering today, the amount must fit in what is left of it after paid
-  expenses and other committed (authorized, unpaid) requisitions.
-  Departments without a budget are not blocked.
+  authorizes. The amount must fit in what is left of the APPROVED budget
+  covering today, after paid expenses and other committed (authorized,
+  unpaid) requisitions. Both the department's budget and the budget for
+  the whole station count; with neither, nothing is blocked.
 
 * ``record_requisition_expense`` — "When payment is processed: recorded
   in expense ledger". Creates the Expense row, linked to the
@@ -74,29 +74,22 @@ def budget_remaining(budget, *, exclude_requisition_pk=None):
 
 
 def check_requisition_budget(*, requisition, actor):
-    if requisition.department_id is None:
-        return
     today = timezone.localdate()
-    budget = (
-        Budget.objects.filter(
-            department_id=requisition.department_id,
-            status=BudgetStatus.APPROVED,
-            period_start__lte=today,
-            period_end__gte=today,
-        )
-        .order_by("-period_start")
-        .first()
-    )
-    if budget is None:
-        return
-    remaining = budget_remaining(budget, exclude_requisition_pk=requisition.pk)
-    if requisition.amount_requested > remaining:
-        raise BudgetExceeded(
-            message=(
-                f"{requisition.amount_requested} exceeds what is left of the "
-                f"'{budget.name}' budget ({remaining} remaining)."
-            ),
-        )
+    running = Budget.objects.filter(
+        status=BudgetStatus.APPROVED, period_start__lte=today, period_end__gte=today,
+    ).order_by("-period_start")
+    budgets = [running.filter(department__isnull=True).first()]
+    if requisition.department_id:
+        budgets.insert(0, running.filter(department_id=requisition.department_id).first())
+    for budget in filter(None, budgets):
+        remaining = budget_remaining(budget, exclude_requisition_pk=requisition.pk)
+        if requisition.amount_requested > remaining:
+            raise BudgetExceeded(
+                message=(
+                    f"{requisition.amount_requested} exceeds what is left of the "
+                    f"'{budget.name}' budget ({remaining} remaining)."
+                ),
+            )
 
 
 def record_requisition_expense(*, requisition, actor):
@@ -113,6 +106,7 @@ def record_requisition_expense(*, requisition, actor):
         )[:200],
         amount=requisition.amount_requested,
         currency=requisition.currency,
+        payment_method=requisition.payment_method,
         incurred_on=timezone.localdate(),
         department_id=requisition.department_id,
         recorded_by=actor,

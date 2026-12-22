@@ -4,6 +4,11 @@ requisitions/selectors/requisition_selectors.py
 
 Read-side helpers for Requisition.
 """
+from datetime import timedelta
+
+from django.db.models import Avg, F
+from django.utils import timezone
+
 from requisitions.models import Requisition
 
 
@@ -79,3 +84,12 @@ def open_requisitions_for_approver(*, role_slug):
 
     method = mapping.get(role_slug)
     return method() if method else base.none()
+
+
+def usual_approval_days():
+    """Average days from submission to authorization over the last half
+    year, for "estimated processing time" (§6). None without history."""
+    average = Requisition.objects.authorized().filter(
+        submitted_at__isnull=False, director_decided_at__gte=timezone.now() - timedelta(days=182),
+    ).aggregate(value=Avg(F("director_decided_at") - F("submitted_at")))["value"]
+    return round(average.total_seconds() / 86400, 1) if average is not None else None

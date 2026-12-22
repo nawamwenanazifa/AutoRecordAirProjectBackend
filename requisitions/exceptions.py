@@ -124,11 +124,10 @@ class DuplicateRequisition(RequisitionException, BusinessRuleViolation):
 class ThresholdExceeded(RequisitionException, BusinessRuleViolation):
     """§8: "Threshold rules (e.g., large amounts require extra approval)."
 
-    Reserved. When a threshold policy is defined, the finance-review
-    service will raise this to demand a second signoff. The exception
-    exists now so the workflow service can be extended without
-    introducing a new type."""
-    message = "This requisition exceeds the approval threshold."
+    The amount reaches ``RequisitionSettings.extra_approval_amount`` and
+    nobody has given the extra approval yet, so the Director cannot
+    authorize it."""
+    message = "This amount needs an extra approval before the Director can authorize it."
     code = "REQUISITION_THRESHOLD_EXCEEDED"
 
 

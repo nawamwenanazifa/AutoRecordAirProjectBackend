@@ -184,6 +184,9 @@ def create_requisition(
     return req
 
 
+UNCHANGED = object()
+
+
 @transaction.atomic
 def update_draft(
     *,
@@ -193,7 +196,8 @@ def update_draft(
     description=None,
     justification=None,
     amount=None,
-    department_id=None,
+    currency=None,
+    department_id=UNCHANGED,
     budget_line=None,
     payee=None,
 ):
@@ -201,14 +205,18 @@ def update_draft(
 
     The signature deliberately uses None as "leave unchanged" rather
     than requiring the caller to pass every field — this matches the
-    PATCH semantics at the API layer.
+    PATCH semantics at the API layer. A department can be cleared, so
+    for that one None means "no department".
 
     Raises
     ------
     RequisitionNotFound
-    RequisitionNotEditable — status is not DRAFT.
+    RequisitionNotEditable — status is not DRAFT, or not the actor's own.
     """
     req = _get_requisition(requisition_id)
+    # Editing is the requester's right alone (§5.A).
+    if req.requester_id != actor.pk:
+        raise RequisitionNotEditable(message="Only the requester may edit this requisition.")
     _assert_draft(req)
 
     # Track which fields actually changed so the audit log records a
@@ -219,6 +227,7 @@ def update_draft(
         ("description", description),
         ("justification", justification),
         ("amount_requested", amount),
+        ("currency", currency),
         ("budget_line", budget_line),
         ("payee", payee.strip() if payee is not None else None),
     ):
@@ -228,7 +237,7 @@ def update_draft(
 
     # Department is handled separately because it's a FK — comparing
     # ids, not instances, catches the "same department" case correctly.
-    if department_id is not None:
+    if department_id is not UNCHANGED:
         dept = _resolve_department(department_id)
         if req.department_id != (dept.pk if dept else None):
             req.department = dept

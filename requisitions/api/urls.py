@@ -9,6 +9,7 @@ Route table
 -----------
     GET    /requisitions/                             list
     GET    /requisitions/{id}/                        detail (with timeline)
+    GET/PATCH /requisitions/settings/                 amount from which an extra approval is needed
     POST   /requisitions/create/                      create draft
     PATCH  /requisitions/{id}/update_draft/           edit draft
     POST   /requisitions/{id}/submit/                 DRAFT → SUBMITTED
@@ -18,6 +19,7 @@ Route table
     POST   /requisitions/{id}/sm_decline/             SENT_TO_STATION_MANAGER → DECLINED_BY_SM
     POST   /requisitions/{id}/finance_send_to_director/  APPROVED_BY_SM → SENT_TO_DIRECTOR
     POST   /requisitions/{id}/director_authorize/     SENT_TO_DIRECTOR → AUTHORIZED
+    POST   /requisitions/{id}/extra_approve/          second approval of a large amount
     POST   /requisitions/{id}/director_decline/       SENT_TO_DIRECTOR → DECLINED_BY_DIRECTOR
     POST   /requisitions/{id}/execute_payment/        AUTHORIZED → PAYMENT_PROCESSED
     POST   /requisitions/{id}/close/                  PAYMENT_PROCESSED → CLOSED
@@ -31,9 +33,12 @@ name.
 from django.urls import include, path
 from rest_framework.routers import SimpleRouter
 
-from requisitions.api.views import RequisitionViewSet
+from requisitions.api.views import RequisitionSettingsView, RequisitionViewSet
 
 router = SimpleRouter()
 router.register("", RequisitionViewSet, basename="requisition")
 
-urlpatterns = [path("", include(router.urls))]
+urlpatterns = [
+    path("settings/", RequisitionSettingsView.as_view(), name="requisition-settings"),
+    path("", include(router.urls)),
+]

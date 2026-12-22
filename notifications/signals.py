@@ -11,7 +11,7 @@ fired on every save of the row, which sent duplicates).
     sent to Station Manager     → Station Manager
     declined (SM or Director)   → Finance and the requester
     approved by Station Manager → Finance (to send to the Director)
-    sent to Director            → Director
+    sent to Director            → Director, and the extra approvers of a large amount
     authorized                  → Accountant
     payment processed           → requester
     closed                      → requester
@@ -28,6 +28,25 @@ from notifications.services import notify_role, notify_user
 from requisitions.constants import RequisitionStatus
 
 _FINANCE = (FINANCE, FINANCE_MANAGER)
+
+
+def _ask_extra_approvers(requisition, actor, amount, common):
+    from accounts.models import User
+    from core.access import user_has_capability
+    from requisitions.services import needs_extra_approval
+
+    if requisition.extra_approved_at or not needs_extra_approval(requisition):
+        return
+    taken = {actor.pk, requisition.requester_id, requisition.finance_reviewer_id, requisition.station_manager_id}
+    for user in User.objects.filter(is_active=True).exclude(pk__in=taken - {None}).select_related("role"):
+        if user_has_capability(user, "requisition.extra_approve"):
+            notify_user(
+                recipient=user, category=NotificationCategory.REQUISITION_FORWARDED,
+                title="Large requisition needs your approval",
+                message=f"Requisition {requisition.requisition_number} ({amount}) needs an extra approval "
+                        "before the Director can authorize it.",
+                **common,
+            )
 
 
 def requisition_status_changed(*, requisition, previous_status, new_status, actor, extra):
@@ -65,6 +84,7 @@ def requisition_status_changed(*, requisition, previous_status, new_status, acto
         notify_role(DIRECTOR, exclude=actor, category=NotificationCategory.REQUISITION_FORWARDED,
                     title="Requisition needs your authorization",
                     message=f"Requisition {ref} ({amount}) awaits your authorization.", **common)
+        _ask_extra_approvers(requisition, actor, amount, common)
     elif new_status == RequisitionStatus.AUTHORIZED:
         notify_role(ACCOUNTANT, exclude=actor, category=NotificationCategory.REQUISITION_AUTHORIZED,
                     priority=NotificationPriority.HIGH, title="Payment authorized",

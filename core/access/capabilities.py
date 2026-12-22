@@ -92,6 +92,10 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     _c("requisition.approve", "Requisitions", "Station Manager approval or decline", REQUISITION_SM_APPROVERS),
     _c("requisition.authorize_payment", "Requisitions", "Director authorisation of payment",
        REQUISITION_DIRECTOR_AUTHORIZERS),
+    _c("requisition.extra_approve", "Requisitions", "Extra approval of large requisitions",
+       [FINANCE_MANAGER, ADMIN], "Needed at or above the amount set on the Requisitions page."),
+    _c("requisition.manage_rules", "Requisitions", "Set the amount from which a requisition needs an extra approval",
+       SYSTEM_ADMINS),
     _c("requisition.execute_payment", "Requisitions", "Accountant pays an authorised requisition",
        REQUISITION_PAYMENT_EXECUTORS),
 
