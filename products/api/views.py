@@ -13,6 +13,8 @@ from core.services.audit import record_audit_log
 from rest_framework.response import Response
 
 from products.api.serializers import EnrollmentSerializer, ProductSerializer
+from products.api.filters import EnrollmentFilter
+from products.selectors import with_airtime_paid
 from products.models import Enrollment, Product, EnrollmentStatus
 
 try:
@@ -21,6 +23,10 @@ except ImportError:
     Notification = None
 
 logger = logging.getLogger(__name__)
+
+NOT_PAID_MESSAGE = (
+    "This order is not fully paid yet. It can go to scheduling once accounts confirm the payment."
+)
 User = get_user_model()
 
 
@@ -61,9 +67,12 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
 
     queryset = Enrollment.objects.select_related("client", "product__program", "invoice").all()
     serializer_class = EnrollmentSerializer
-    filterset_fields = ["status", "source", "client", "product"]
+    filterset_class = EnrollmentFilter
     search_fields = ["product__name", "notes"]
     ordering_fields = ["created_at", "booking_start", "status"]
+
+    def get_queryset(self):
+        return with_airtime_paid(super().get_queryset())
 
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
@@ -179,6 +188,8 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
                     {"error": "An enrollment must be confirmed by an accountant before it can be scheduled."},
                     status=status.HTTP_409_CONFLICT,
                 )
+            if new_status in {EnrollmentStatus.READY_FOR_SCHEDULING, EnrollmentStatus.SCHEDULED} and not instance.airtime_paid:
+                return Response({"error": NOT_PAID_MESSAGE}, status=status.HTTP_409_CONFLICT)
         response = super().partial_update(request, *args, **kwargs)
         instance.refresh_from_db()
 
@@ -265,6 +276,9 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
                 status=400
             )
         
+        if not enrollment.airtime_paid:
+            return Response({"error": NOT_PAID_MESSAGE}, status=status.HTTP_409_CONFLICT)
+
         enrollment.status = EnrollmentStatus.READY_FOR_SCHEDULING
         with transaction.atomic():
             enrollment.save()

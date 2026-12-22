@@ -13,6 +13,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from core.permissions import Capability
 from finance.api.filters import InvoiceFilter
 from finance.api.permissions import (
     CanRecordFinance,
@@ -54,6 +55,8 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
         return InvoiceDetailSerializer
 
     def get_permissions(self):
+        if self.action == "paid_airtime":
+            return [Capability("airtime.schedule")()]
         if self.action in {"issue", "reminders"}:
             return [CanRecordInvoices()]
         if self.action == "cancel":
@@ -130,6 +133,42 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
         else:
             notify_invoice_issued(invoice, actor=request.user)
         return Response(InvoiceDetailSerializer(invoice).data)
+
+    @action(detail=False, methods=["get"], url_path="paid-airtime", pagination_class=None, filterset_class=None)
+    def paid_airtime(self, request):
+        """GET /finance/invoices/paid-airtime/ — the clients who can be
+        scheduled, each with the paid dates and programs still open.
+        Shows no amounts: it is for schedulers."""
+        from clients.constants import ClientStatus
+        from products.models import EnrollmentStatus
+
+        invoices = (
+            Invoice.objects.fully_paid()
+            .filter(period_end__gte=timezone.localdate(), client__status=ClientStatus.ACTIVE, client__is_deleted=False)
+            .select_related("client", "program").order_by("period_start")
+        )
+        clients = {}
+        for inv in invoices:
+            entry = clients.setdefault(inv.client_id, {
+                "id": str(inv.client_id),
+                "display_name": inv.client.display_name,
+                "client_code": inv.client.client_code,
+                "orders_waiting": 0,
+                "paid": [],
+            })
+            entry["paid"].append({
+                "reference": inv.reference_number,
+                "period_start": inv.period_start,
+                "period_end": inv.period_end,
+                "program": str(inv.program_id) if inv.program_id else None,
+                "program_name": inv.program.name if inv.program_id else None,
+            })
+        waiting = Enrollment.objects.filter(
+            client__in=list(clients), status=EnrollmentStatus.READY_FOR_SCHEDULING,
+        ).values_list("client", flat=True)
+        for client_id in waiting:
+            clients[client_id]["orders_waiting"] += 1
+        return Response(sorted(clients.values(), key=lambda c: c["display_name"].lower()))
 
     @action(detail=False, methods=["get"])
     def reminders(self, request):

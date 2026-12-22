@@ -1,5 +1,8 @@
 """finance/querysets/invoice_qs.py — query helpers for Invoice."""
-from django.db.models import Q
+from decimal import Decimal
+
+from django.db.models import DecimalField, F, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce
 
 from core.models import SoftDeleteQuerySet
 from finance.constants import InvoiceStatus
@@ -23,6 +26,23 @@ class InvoiceQuerySet(SoftDeleteQuerySet):
 
     def paid(self):
         return self.by_status(InvoiceStatus.PAID)
+
+    def fully_paid(self):
+        """Invoices whose confirmed payments, less refunds paid out, cover
+        the amount. The same test as payment_gate.net_paid, in one query."""
+        from finance.models import Payment, Refund, RefundStatus
+
+        def total(rows, invoice_field):
+            sums = (
+                rows.filter(is_deleted=False, **{invoice_field: OuterRef("pk")})
+                .order_by().values(invoice_field).annotate(total=Sum("amount")).values("total")
+            )
+            return Coalesce(Subquery(sums), Decimal("0"), output_field=DecimalField())
+
+        return self.exclude(status=InvoiceStatus.CANCELLED).annotate(
+            _paid=total(Payment.objects.filter(confirmed_at__isnull=False), "invoice"),
+            _refunded=total(Refund.objects.filter(status=RefundStatus.PROCESSED), "payment__invoice"),
+        ).filter(_paid__gte=F("amount") + F("_refunded"))
 
     def overdue(self):
         return self.by_status(InvoiceStatus.OVERDUE)

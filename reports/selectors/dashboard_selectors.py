@@ -155,12 +155,15 @@ def _todos(user, caps):
     add("refunds_process", "Refunds to pay out", "finance.process_refund",
         refunds.filter(status=RefundStatus.AUTHORIZED).exclude(requested_by=user), "/finance/refunds")
 
+    from products.selectors import with_airtime_paid
+
     enr = Enrollment.objects.all()
     add("enrollments_confirm", "Bookings to confirm", "enrollment.confirm",
         enr.filter(status__in=[EnrollmentStatus.RECEIVED, EnrollmentStatus.PROCESSED]).exclude(enrolled_by=user),
         "/enrollment")
     add("enrollments_schedule", "Bookings to schedule", "airtime.schedule",
-        enr.filter(status=EnrollmentStatus.READY_FOR_SCHEDULING), "/scheduler-dashboard")
+        with_airtime_paid(enr).filter(status=EnrollmentStatus.READY_FOR_SCHEDULING, airtime_paid=True),
+        "/scheduler-dashboard")
 
     add("programs_approve", "Programs to approve", "program.approve",
         Program.objects.filter(approval_status=ApprovalStatus.PENDING), "/programs")

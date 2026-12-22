@@ -6,9 +6,10 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from clients.models import Client
+from finance.models import Payment
 from notifications.models import Notification
 from products.models import Product
-from tests.helpers import make_user
+from tests.helpers import make_invoice, make_user
 
 pytestmark = pytest.mark.django_db
 
@@ -38,6 +39,11 @@ def test_order_notifications_open_the_order():
     assert r.status_code == 201, r.data
     url = f"/api/v1/products/enrollments/{r.data['id']}/"
     assert api_for(accountant).post(f"{url}confirm/").status_code == 200
+    # Only a paid order can go to scheduling.
+    Payment.objects.create(
+        invoice=make_invoice(client), amount="100000.00", method="cash",
+        received_at=timezone.now(), confirmed_at=timezone.now(),
+    )
     r2 = api_for(production).patch(url, {"status": "ready_for_scheduling"}, format="json")
     assert r2.status_code == 200, r2.data
 
