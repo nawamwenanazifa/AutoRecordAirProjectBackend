@@ -27,6 +27,7 @@ from programs.services.airtime_slot_service import (
     explain_payment_block,
     is_late_order_paid,
     mark_enrollment_scheduled,
+    notify_scheduled,
     resolve_schedulable,
 )
 
@@ -202,7 +203,7 @@ def book_airtime(
         created_by=actor,
         updated_by=actor,
     )
-    AirtimeSlot.objects.bulk_create([
+    slots = AirtimeSlot.objects.bulk_create([
         AirtimeSlot(
             booking=booking,
             airing_number=number,
@@ -253,6 +254,7 @@ def book_airtime(
             },
         )
     mark_enrollment_scheduled(enrollment, actor=actor)
+    notify_scheduled(slots, actor=actor)
     return booking
 
 

@@ -281,3 +281,18 @@ def test_nothing_comes_off_air_before_the_refund_is_paid_out(w):
         requested_by=w.people["finance"],
     )
     assert _statuses() == [ClearanceStatus.PENDING]
+
+
+# --- what the presenter is told ----------------------------------------------
+
+def test_presenter_is_told_once_when_airings_are_booked_and_when_they_are_cleared(w):
+    w.paid_invoice("500000.00")
+    presenter = w.people["presenter"]
+    assert w.book(5).status_code == 201
+    booked = Notification.objects.get(recipient=presenter)
+    assert booked.title.startswith("New airings for you") and "and 2 more" in booked.message
+    slot = AirtimeSlot.objects.order_by("scheduled_start").first()
+    r = w.pd.post(f"{SLOTS}{slot.pk}/clear/", {"whole_booking": True}, format="json")
+    assert r.status_code == 200, r.data
+    cleared = Notification.objects.filter(recipient=presenter).exclude(pk=booked.pk).get()
+    assert cleared.title.startswith("Cleared to air") and w.program.name in cleared.message

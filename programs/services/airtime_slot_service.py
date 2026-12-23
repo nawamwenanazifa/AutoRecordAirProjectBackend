@@ -328,6 +328,7 @@ def create_airtime_slot(
     )
 
     mark_enrollment_scheduled(enrollment, actor=actor)
+    notify_scheduled([slot], actor=actor)
     return slot
 
 
@@ -384,6 +385,12 @@ def clear_airtime_slot(*, slot_id, actor):
         AirtimeSlotAlreadyCleared
         ProgramNotApproved / ClientNotActive / PaymentGateNotSatisfied
     """
+    slot = _clear(slot_id, actor=actor)
+    _notify_cleared([slot], actor=actor)
+    return slot
+
+
+def _clear(slot_id, *, actor):
     slot = _lock_slot(slot_id)
     if slot.clearance_status == ClearanceStatus.CLEARED:
         raise AirtimeSlotAlreadyCleared()
@@ -420,27 +427,64 @@ def clear_airtime_booking(*, slot_id, actor):
         return clear_airtime_slot(slot_id=slot_id, actor=actor)
     pending = list(
         AirtimeSlot.objects.pending_clearance()
-        .filter(booking_id=slot.booking_id).values_list("pk", flat=True)
+        .filter(booking_id=slot.booking_id).order_by("scheduled_start").values_list("pk", flat=True)
     )
     if not pending:
         raise AirtimeSlotAlreadyCleared()
-    for pk in pending:
-        clear_airtime_slot(slot_id=pk, actor=actor)
+    _notify_cleared([_clear(pk, actor=actor) for pk in pending], actor=actor)
     return _get_slot(slot_id)
 
 
-def _notify_presenter(presenter, slot, *, title, message, actor, priority=NotificationPriority.NORMAL):
+def _notify_presenter(presenter, slot, *, title, message, actor, priority=NotificationPriority.NORMAL, email=True):
     if presenter is None or presenter.pk == actor.pk:
         return
     notify_user(
         recipient=presenter, actor=actor, title=title, message=message,
-        link="/presenter", priority=priority,
+        link="/presenter", priority=priority, email=email,
         entity="programs.AirtimeSlot", entity_id=slot.pk,
     )
 
 
 def _when(value):
     return timezone.localtime(value).strftime("%a %d %b, %H:%M")
+
+
+def _notify_presenters_of(slots, *, title, message, actor, **options):
+    """Tell each presenter once about all their airings in ``slots``.
+
+    ``title`` and ``message`` may use {what}, the program and client, and
+    {when}, the first times and how many more there are.
+    """
+    by_presenter = {}
+    for slot in slots:
+        by_presenter.setdefault(slot.presenter or slot.program.presenter, []).append(slot)
+    for presenter, theirs in by_presenter.items():
+        times = ", ".join(_when(s.scheduled_start) for s in theirs[:3])
+        names = {
+            "what": f"{theirs[0].program.name} for {theirs[0].client.display_name}",
+            "client": theirs[0].client.display_name,
+            "when": f"{times} and {len(theirs) - 3} more" if len(theirs) > 3 else times,
+        }
+        _notify_presenter(
+            presenter, theirs[0], actor=actor, title=title.format(**names), message=message.format(**names), **options,
+        )
+
+
+def notify_scheduled(slots, *, actor):
+    """Airings were booked. In the app only: it may still change until it
+    is cleared, and clearing sends the real notice."""
+    _notify_presenters_of(
+        slots, actor=actor, email=False,
+        title="New airings for you: {client}" if len(slots) > 1 else "New airing for you: {client}",
+        message="You present {what} on {when}. Wait until it is cleared before you air it.",
+    )
+
+
+def _notify_cleared(slots, *, actor):
+    """§2.E step 7: the presenter is notified once scheduling is approved."""
+    _notify_presenters_of(
+        slots, actor=actor, title="Cleared to air: {client}", message="You can air {what} on {when}.",
+    )
 
 
 @transaction.atomic
@@ -502,18 +546,12 @@ def take_airings_off_air(*, slot_ids, reason, actor):
         .exclude(clearance_status=ClearanceStatus.BLOCKED)
         .order_by("scheduled_start")
     )
-    by_presenter = {}
     for slot in slots:
         _take_off_air(slot, actor=actor, reason=reason)
-        by_presenter.setdefault(slot.presenter or slot.program.presenter, []).append(slot)
-    for presenter, theirs in by_presenter.items():
-        times = ", ".join(_when(s.scheduled_start) for s in theirs[:3])
-        more = f" and {len(theirs) - 3} more" if len(theirs) > 3 else ""
-        _notify_presenter(
-            presenter, theirs[0], actor=actor, priority=NotificationPriority.HIGH,
-            title=f"Off air: {theirs[0].client.display_name}",
-            message=f"Do not air {theirs[0].client.display_name} on {times}{more}. Reason: {reason}",
-        )
+    _notify_presenters_of(
+        slots, actor=actor, priority=NotificationPriority.HIGH, title="Off air: {client}",
+        message="Do not air {what} on {when}. Reason: " + reason.replace("{", "{{").replace("}", "}}"),
+    )
     return len(slots)
 
 
