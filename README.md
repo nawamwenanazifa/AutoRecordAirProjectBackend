@@ -29,6 +29,10 @@ python -m pytest -q                              # full test suite
 python manage.py makemigrations --check --dry-run
 ```
 
+After `makemigrations`, run `python manage.py record_latest_migrations` and
+commit `<app>/migrations/latest.txt`. If two branches add a migration to the
+same app, git then shows a conflict in that file before the second one merges.
+
 Every pull request runs these, a production security-settings check and a
 dependency vulnerability scan (`.github/workflows/ci.yml`).
 

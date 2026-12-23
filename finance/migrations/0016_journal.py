@@ -5,6 +5,8 @@ import uuid
 from django.conf import settings
 from django.db import migrations, models
 
+from core.migration_leftovers import set_aside
+
 
 class Migration(migrations.Migration):
 
@@ -14,6 +16,9 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        set_aside(
+            tables=["finance_journalline", "finance_journalentry"],
+        ),
         migrations.CreateModel(
             name="JournalEntry",
             fields=[

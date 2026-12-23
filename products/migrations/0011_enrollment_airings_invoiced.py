@@ -2,6 +2,8 @@
 
 from django.db import migrations, models
 
+from core.migration_leftovers import set_aside
+
 
 class Migration(migrations.Migration):
 
@@ -10,6 +12,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        set_aside(
+            columns=[
+                ("products_enrollment", "airings_invoiced"),
+            ],
+        ),
         migrations.AddField(
             model_name="enrollment",
             name="airings_invoiced",

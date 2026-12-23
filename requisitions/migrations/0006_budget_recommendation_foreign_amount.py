@@ -3,6 +3,8 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+from core.migration_leftovers import set_aside
+
 
 class Migration(migrations.Migration):
 
@@ -12,6 +14,15 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        set_aside(
+            columns=[
+                ("requisitions_requisition", "budget_id"),
+                ("requisitions_requisition", "exchange_rate"),
+                ("requisitions_requisition", "finance_recommendation"),
+                ("requisitions_requisition", "original_amount"),
+                ("requisitions_requisition", "original_currency"),
+            ],
+        ),
         migrations.AddField(
             model_name="requisition",
             name="budget",
