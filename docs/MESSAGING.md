@@ -46,9 +46,18 @@ only written to the server log and the app shows them as "Logged only".
 EgoSMS (Uganda):
 
     SMS_BACKEND=outbox.sms_backends.egosms.EgoSmsBackend
-    EGOSMS_USERNAME=...
-    EGOSMS_PASSWORD=...
-    EGOSMS_SENDER_ID=BusogaOne     # up to 11 characters, approved by EgoSMS
+    EGOSMS_USERNAME=...            # API username: Comms > Settings > API Settings
+    EGOSMS_PASSWORD=...            # API password (not the website login)
+    EGOSMS_SENDER_ID=BusogaOne     # approved on your account; empty sends as "EgoSMS"
+    EGOSMS_SANDBOX=False           # True: test platform, no real texts
+
+Get the API username and password at https://comms.egosms.co after filling
+in the one-time KYC form. Then send yourself a test:
+
+    python manage.py send_test_sms 0772123456
+
+It prints the provider's answer, e.g. "Wrong Username or Password." or
+"Accepted. Reference: ... Cost: 35".
 
 Twilio:
 

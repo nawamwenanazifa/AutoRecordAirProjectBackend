@@ -234,8 +234,12 @@ def test_egosms_backend(settings):
     with mock.patch("urllib.request.urlopen",
                     return_value=_Resp(200, '{"Status":"OK","Cost":"35","MsgFollowUpUniqueCode":"Api123"}')) as op:
         result = EgoSmsBackend().send("+256772123456", "Hello")
-    sent = json.loads(op.call_args[0][0].data)
-    assert sent["msgdata"][0] == {"number": "256772123456", "message": "Hello", "senderid": "BusogaOneFM"}
+    req = op.call_args[0][0]
+    assert req.full_url == "https://comms.egosms.co/api/v1/json/"
+    sent = json.loads(req.data)
+    assert sent["method"] == "SendSms" and sent["userdata"] == {"username": "u", "password": "p"}
+    assert sent["msgdata"][0] == {"number": "256772123456", "message": "Hello", "senderid": "BusogaOneFM",
+                                  "priority": "0"}
     assert result.ok and result.message_id == "Api123" and result.cost == "35"
 
     with mock.patch("urllib.request.urlopen",
@@ -300,3 +304,31 @@ def test_front_desk_sees_payments_on_an_invoice_but_not_all_payments(_outbox_in_
     _record_cash(reception, invoice)
     assert _api(reception).get(PAYMENTS + f"?invoice={invoice.pk}").status_code == 200
     assert _api(reception).get(PAYMENTS).status_code == 403
+
+
+def test_egosms_sandbox_and_default_sender(settings):
+    import json
+
+    from outbox.sms_backends.egosms import EgoSmsBackend
+
+    settings.EGOSMS_USERNAME, settings.EGOSMS_PASSWORD, settings.EGOSMS_SENDER_ID = "u", "p", ""
+    settings.EGOSMS_SANDBOX = True
+    with mock.patch("urllib.request.urlopen",
+                    return_value=_Resp(200, '{"Status":"OK","Cost":0.09,"MsgFollowUpUniqueCode":"x"}')) as op:
+        result = EgoSmsBackend().send("+256772123456", "Hi")
+    req = op.call_args[0][0]
+    assert req.full_url == "https://comms-test.pahappa.net/api/v1/json/"
+    assert "senderid" not in json.loads(req.data)["msgdata"][0]
+    assert result.ok and result.cost == "0.09"
+
+
+def test_send_test_sms_command(settings, _outbox_in_memory):
+    from io import StringIO
+
+    from django.core.management.base import CommandError
+
+    out = StringIO()
+    call_command("send_test_sms", "0772 123456", stdout=out)
+    assert "Accepted" in out.getvalue() and _outbox_in_memory[0]["to"] == "+256772123456"
+    with pytest.raises(CommandError):
+        call_command("send_test_sms", "0414123456")
