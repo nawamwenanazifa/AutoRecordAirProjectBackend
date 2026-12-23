@@ -161,8 +161,8 @@ def test_only_the_requester_edits_a_draft(staff):
     rid = _create(staff)
     url = f"/api/v1/requisitions/{rid}/update_draft/"
     assert _api(staff["finance"]).patch(url, {"amount": "1.00"}, format="json").status_code == 422
-    r = _api(staff["reporter"]).patch(url, {"amount": "99000.00", "currency": "USD"}, format="json")
-    assert r.status_code == 200 and (r.data["amount_requested"], r.data["currency"]) == ("99000.00", "USD")
+    r = _api(staff["reporter"]).patch(url, {"amount": "99000.00"}, format="json")
+    assert r.status_code == 200 and r.data["amount_requested"] == "99000.00"
     dept = Department.objects.create(name="Technical", code="TEC")
     for value in (str(dept.pk), None):
         r = _api(staff["reporter"]).patch(url, {"department": value}, format="json")

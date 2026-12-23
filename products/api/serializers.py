@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from clients.services.standing import check_client_can_buy
 from products.models import Enrollment, Product
 
 
@@ -147,6 +148,12 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "created_at", "invoice"]
+
+    def validate_client(self, client):
+        # An order already taken can still be corrected.
+        if self.instance is not None and self.instance.client_id == client.pk:
+            return client
+        return check_client_can_buy(client)
 
     def get_airings_paid(self, order) -> int:
         """How many airings the order may have once its invoice is paid."""

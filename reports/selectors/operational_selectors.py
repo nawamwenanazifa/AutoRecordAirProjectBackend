@@ -111,17 +111,24 @@ def presenter_activity(*, start, end):
 
 
 def department_performance(*, start, end):
-    """Attendance coverage by department over a period.
-
-    Returns per-department: total staff, days with attendance, late
-    count. Used for the "Department performance" report (§2.F).
+    """Staff, attendance and money by department over a period, for the
+    "Department performance" report (§2.F). The money follows the same rules
+    as the revenue by department report. A department with neither staff nor
+    money is left out.
     """
     from accounts.models import Department
+    from reports.selectors.audit_selectors import department_money
 
+    def day(value):
+        return timezone.localtime(value).date() if hasattr(value, "hour") else value
+
+    money = {row["department_id"]: row for row in department_money(start=day(start), end=day(end))}
+    none = {"revenue": "0.00", "expenses": "0.00", "net": "0.00"}
     results = []
     for dept in Department.objects.filter(is_active=True):
         staff_count = dept.staff.count()
-        if not staff_count:
+        books = money.get(str(dept.pk), none)
+        if not staff_count and books is none:
             continue
         attendance_qs = Attendance.objects.filter(
             user__department=dept,
@@ -135,6 +142,9 @@ def department_performance(*, start, end):
             "attendance_records": attendance_qs.count(),
             "late_count": attendance_qs.filter(is_late=True).count(),
             "leave_days": attendance_qs.filter(status="on_leave").count(),
+            "revenue": books["revenue"],
+            "expenses": books["expenses"],
+            "net": books["net"],
         })
     return results
 

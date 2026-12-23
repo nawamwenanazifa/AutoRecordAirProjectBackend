@@ -36,31 +36,23 @@ from products.models import Enrollment
 from programs.models import AirtimeSlot
 
 
+def _parse_moment(raw, *, at):
+    """An aware datetime from a date or datetime, or None. A plain date
+    means the time ``at`` on that day."""
+    if not raw:
+        return None
+    day = parse_date(raw)
+    value = datetime.combine(day, at) if day else parse_datetime(raw)
+    if value and timezone.is_naive(value):
+        value = timezone.make_aware(value)
+    return value
+
+
 def _parse_range(request, default_days=30):
-    """Return (start, end) as aware datetimes from query params."""
-    start_raw = request.query_params.get("start")
-    end_raw = request.query_params.get("end")
-
-    end = None
-    if end_raw:
-        end = parse_datetime(end_raw)
-        if not end:
-            d = parse_date(end_raw)
-            if d:
-                end = timezone.make_aware(datetime.combine(d, time.min))
-    if not end:
-        end = timezone.now()
-
-    start = None
-    if start_raw:
-        start = parse_datetime(start_raw)
-        if not start:
-            d = parse_date(start_raw)
-            if d:
-                start = timezone.make_aware(datetime.combine(d, time.min))
-    if not start:
-        start = end - timedelta(days=default_days)
-
+    """Return (start, end) as aware datetimes from query params. An end
+    given as a plain date includes that whole day."""
+    end = _parse_moment(request.query_params.get("end"), at=time.max) or timezone.now()
+    start = _parse_moment(request.query_params.get("start"), at=time.min) or end - timedelta(days=default_days)
     return start, end
 
 

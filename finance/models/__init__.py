@@ -5,6 +5,7 @@ from finance.models.invoice_model import Invoice  # noqa: F401
 from finance.models.payment_model import Payment  # noqa: F401
 from finance.models.refund_model import Refund, RefundStatus  # noqa: F401
 from finance.models.cash_handover_model import CashHandover, CashHandoverStatus  # noqa: F401
+from finance.models.journal_model import JournalEntry, JournalLine, JournalStatus  # noqa: F401
 from finance.models.petty_cash_model import PettyCashFund, PettyCashTransaction  # noqa: F401
 
 

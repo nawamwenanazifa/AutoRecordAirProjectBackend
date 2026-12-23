@@ -15,6 +15,8 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
+from clients.models import Client
+from clients.services.standing import check_client_can_buy
 from core.permissions import Capability
 from finance.api.filters import InvoiceFilter
 from finance.api.permissions import (
@@ -45,8 +47,6 @@ def _check_covers_order(enrollment, data):
     that client and for no less than the whole order."""
     if enrollment.client_id != data["client"]:
         raise ValidationError({"client": "This order belongs to another client."})
-    if data.get("currency", "UGX") != "UGX":
-        raise ValidationError({"currency": "Orders are priced in UGX, so their invoices must be too."})
     total = (enrollment.product.final_price * enrollment.quantity).quantize(Decimal("0.01"))
     if data["amount"] < total:
         raise ValidationError({"amount": (
@@ -93,6 +93,12 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
 
         enrollment_id = data.get("enrollment") or request.data.get("enrollment_id")
         enrollment = Enrollment.objects.select_related("product").filter(id=enrollment_id).first() if enrollment_id else None
+        client = Client.objects.filter(pk=data["client"]).first()
+        if client is not None:
+            try:
+                check_client_can_buy(client)
+            except ValidationError as exc:
+                raise ValidationError({"client": exc.detail}) from exc
         if enrollment is not None:
             _check_covers_order(enrollment, data)
         program_id = data.get("program") or (enrollment.product.program_id if enrollment and enrollment.product else None)

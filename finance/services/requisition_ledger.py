@@ -9,8 +9,10 @@ Installed into the workflow at FinanceConfig.ready():
   Run when the Station Manager approves and when the Director
   authorizes. The amount must fit in what is left of the APPROVED budget
   covering today, after paid expenses and other committed (authorized,
-  unpaid) requisitions. Both the department's budget and the budget for
-  the whole station count; with neither, nothing is blocked.
+  unpaid) requisitions. The budget chosen on the requisition, or else the
+  department's, and the budget for the whole station count. With none of
+  them nothing is blocked, but the approvers are shown that no budget
+  was checked.
 
 * ``record_requisition_expense`` — "When payment is processed: recorded
   in expense ledger". Creates the Expense row, linked to the
@@ -73,15 +75,27 @@ def budget_remaining(budget, *, exclude_requisition_pk=None):
     return budget_usage(budget, exclude_requisition_pk=exclude_requisition_pk)["remaining"]
 
 
-def check_requisition_budget(*, requisition, actor):
+def running_budgets():
+    """Approved budgets that cover today."""
     today = timezone.localdate()
-    running = Budget.objects.filter(
+    return Budget.objects.filter(
         status=BudgetStatus.APPROVED, period_start__lte=today, period_end__gte=today,
     ).order_by("-period_start")
-    budgets = [running.filter(department__isnull=True).first()]
-    if requisition.department_id:
-        budgets.insert(0, running.filter(department_id=requisition.department_id).first())
-    for budget in filter(None, budgets):
+
+
+def budgets_for(requisition):
+    """The running budgets a requisition has to fit in: the one chosen on it,
+    or else its department's, and the one for the whole station."""
+    running = running_budgets()
+    own = running.filter(pk=requisition.budget_id).first() if requisition.budget_id else None
+    if own is None and requisition.department_id:
+        own = running.filter(department_id=requisition.department_id).first()
+    station = running.filter(department__isnull=True).first()
+    return list(dict.fromkeys(filter(None, [own, station])))
+
+
+def check_requisition_budget(*, requisition, actor):
+    for budget in budgets_for(requisition):
         remaining = budget_remaining(budget, exclude_requisition_pk=requisition.pk)
         if requisition.amount_requested > remaining:
             raise BudgetExceeded(
@@ -106,6 +120,9 @@ def record_requisition_expense(*, requisition, actor):
         )[:200],
         amount=requisition.amount_requested,
         currency=requisition.currency,
+        original_amount=requisition.original_amount,
+        original_currency=requisition.original_currency,
+        exchange_rate=requisition.exchange_rate,
         payment_method=requisition.payment_method,
         incurred_on=timezone.localdate(),
         department_id=requisition.department_id,
@@ -131,7 +148,9 @@ def record_requisition_expense(*, requisition, actor):
 __all__ = [
     "budget_remaining",
     "budget_usage",
+    "budgets_for",
     "check_requisition_budget",
     "committed_total",
     "record_requisition_expense",
+    "running_budgets",
 ]

@@ -5,6 +5,7 @@ from django.db import models
 from accounts.models import Department
 from core.constants.choices import PaymentMethod
 from core.models import BaseModel
+from core.utils.money import ForeignAmountMixin
 from finance.constants import ExpenseCategory
 from finance.managers.expense_manager import (
     ActiveExpenseManager,
@@ -12,7 +13,7 @@ from finance.managers.expense_manager import (
 )
 
 
-class Expense(BaseModel):
+class Expense(ForeignAmountMixin, BaseModel):
     # --- Identity -----------------------------------------------------------
     reference_number = models.CharField(
         max_length=32, unique=True, db_index=True,

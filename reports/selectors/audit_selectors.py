@@ -141,6 +141,11 @@ def _by_department(payments, refunds, expenses):
     return [row for _, row in sorted(rows, key=lambda r: (-r[0], r[1]["name"]))]
 
 
+def department_money(*, start, end):
+    """Revenue, expenses and net of each department between two dates."""
+    return _by_department(*_in_period(start, end))
+
+
 def _by_method(payments):
     labels = dict(PaymentMethod.choices)
     found = {
@@ -258,4 +263,4 @@ def _month_end(year, month):
     return following - timedelta(days=1)
 
 
-__all__ = ["audit_reports", "periodic_report"]
+__all__ = ["audit_reports", "department_money", "periodic_report"]

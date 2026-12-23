@@ -55,6 +55,7 @@ class ExpenseViewSet(viewsets.ReadOnlyModelViewSet):
             paid_to=data["paid_to"],
             amount=data["amount"],
             currency=data.get("currency", "UGX"),
+            exchange_rate=data.get("exchange_rate"),
             incurred_on=data["incurred_on"],
             department_id=data.get("department"),
             payment_method=data.get("payment_method", ""),

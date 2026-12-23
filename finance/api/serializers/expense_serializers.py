@@ -2,6 +2,7 @@
 from rest_framework import serializers
 
 from core.constants.choices import PaymentMethod
+from core.utils.money import FOREIGN_FIELDS, ForeignAmountSerializer
 from finance.models import Expense
 
 
@@ -18,7 +19,7 @@ class ExpenseListSerializer(serializers.ModelSerializer):
             "id", "reference_number",
             "category", "category_display",
             "description", "paid_to",
-            "amount", "currency",
+            "amount", "currency", *FOREIGN_FIELDS,
             "payment_method", "payment_method_display",
             "incurred_on",
             "department", "department_name",
@@ -42,7 +43,7 @@ class ExpenseDetailSerializer(serializers.ModelSerializer):
             "id", "reference_number",
             "category", "category_display",
             "description", "paid_to",
-            "amount", "currency",
+            "amount", "currency", *FOREIGN_FIELDS,
             "payment_method", "payment_method_display",
             "incurred_on",
             "department", "department_name",
@@ -54,13 +55,12 @@ class ExpenseDetailSerializer(serializers.ModelSerializer):
         ]
 
 
-class ExpenseCreateSerializer(serializers.Serializer):
+class ExpenseCreateSerializer(ForeignAmountSerializer):
     """Input for record_expense service."""
     category = serializers.CharField()
     description = serializers.CharField()
     paid_to = serializers.CharField()
     amount = serializers.DecimalField(max_digits=14, decimal_places=2)
-    currency = serializers.CharField(required=False, default="UGX")
     incurred_on = serializers.DateField()
     department = serializers.UUIDField(required=False, allow_null=True)
     payment_method = serializers.ChoiceField(choices=PaymentMethod.choices, required=False)

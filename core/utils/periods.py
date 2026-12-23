@@ -3,7 +3,7 @@ from django.utils.dateparse import parse_date
 from rest_framework.exceptions import ValidationError
 
 
-def _date(request, name):
+def parse_date_param(request, name):
     raw = request.query_params.get(name)
     if not raw:
         return None
@@ -18,10 +18,10 @@ def _date(request, name):
 
 def parse_period(request):
     """``?start=`` and ``?end=`` as dates, both inclusive; None when absent."""
-    start, end = _date(request, "start"), _date(request, "end")
+    start, end = parse_date_param(request, "start"), parse_date_param(request, "end")
     if start and end and end < start:
         raise ValidationError({"end": "Must be on or after the start date."})
     return start, end
 
 
-__all__ = ["parse_period"]
+__all__ = ["parse_date_param", "parse_period"]

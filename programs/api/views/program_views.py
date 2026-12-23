@@ -13,6 +13,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from core.access import user_has_capability
 from programs.api.filters import ProgramFilter
 from programs.api.permissions import (
     CanApproveProgram,
@@ -37,7 +38,10 @@ class ProgramViewSet(viewsets.ModelViewSet):
     filterset_class = ProgramFilter
 
     def get_queryset(self):
-        return list_programs(filters=self.request.query_params)
+        programs = list_programs(filters=self.request.query_params)
+        if not user_has_capability(self.request.user, "program.view_all"):
+            programs = programs.presented_by(self.request.user)
+        return programs
 
     def get_serializer_class(self):
         if self.action == "list":

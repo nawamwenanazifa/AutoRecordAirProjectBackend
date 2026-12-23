@@ -29,6 +29,12 @@ from finance.constants import ExpenseCategory as RequisitionCategory  # noqa: F4
 # must never drift apart.
 # =============================================================================
 
+class FinanceRecommendation(models.TextChoices):
+    """What Finance advises when it sends a request up (§5)."""
+    APPROVE = "approve", "Recommends approval"
+    REJECT = "reject", "Recommends rejection"
+
+
 class RequisitionStatus(models.TextChoices):
     """
         DRAFT
@@ -37,7 +43,7 @@ class RequisitionStatus(models.TextChoices):
         SUBMITTED
          │  finance_receive                   (Finance)
          ▼
-        UNDER_FINANCE_REVIEW
+        UNDER_FINANCE_REVIEW ── finance_return → DRAFT (also from either declined state)
          │  finance_forward_to_station_manager (Finance)
          ▼
         SENT_TO_STATION_MANAGER
@@ -96,6 +102,7 @@ class RequisitionAction(models.TextChoices):
     CREATED = "requisition.created", "Created"
     SUBMITTED = "requisition.submitted", "Submitted"
     FINANCE_RECEIVED = "requisition.finance_received", "Received by Finance"
+    FINANCE_RETURNED = "requisition.finance_returned", "Returned to the requester by Finance"
     FINANCE_FORWARDED = "requisition.finance_forwarded", "Forwarded by Finance"
     STATION_MANAGER_APPROVED = "requisition.sm_approved", "Approved by Station Manager"
     STATION_MANAGER_DECLINED = "requisition.sm_declined", "Declined by Station Manager"
@@ -108,4 +115,4 @@ class RequisitionAction(models.TextChoices):
     DOCUMENT_ATTACHED = "requisition.document_attached", "Document attached"
 
 
-__all__ = ["RequisitionAction", "RequisitionCategory", "RequisitionStatus"]
+__all__ = ["FinanceRecommendation", "RequisitionAction", "RequisitionCategory", "RequisitionStatus"]
