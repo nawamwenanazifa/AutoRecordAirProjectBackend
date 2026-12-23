@@ -70,10 +70,20 @@ class Client(BaseModel):
 
     notes = models.TextField(blank=True)
 
+    is_station = models.BooleanField(
+        default=False, editable=False,
+        help_text="The station itself, used to schedule its own programs. Hidden from client lists.",
+    )
+
     objects = ClientManager()
 
     class Meta(BaseModel.Meta):
         indexes = [models.Index(fields=["status"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_station"], condition=models.Q(is_station=True), name="one_station_client",
+            ),
+        ]
 
     def __str__(self):
         return self.display_name

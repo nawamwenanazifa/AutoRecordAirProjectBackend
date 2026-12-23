@@ -131,7 +131,7 @@ def register_airing_limit_explainer(fn):
 
 def assert_airings_paid_for(*, client, program, starts, enrollment=None, exclude_slot=None):
     """A payment covers a number of airings, not everything in its dates."""
-    if _airing_limit_explainer is None:
+    if client.is_station or _airing_limit_explainer is None:
         return
     problem = _airing_limit_explainer(
         client=client, program=program, starts=starts, enrollment=enrollment, exclude_slot=exclude_slot,
@@ -143,7 +143,9 @@ def assert_airings_paid_for(*, client, program, starts, enrollment=None, exclude
 def _assert_payment_confirmed(*, client, scheduled_start, program=None, enrollment=None):
     """Gate 3 of §2.E. Raises PaymentGateNotSatisfied if the payment
     cannot be verified — including the case where Finance has not yet
-    installed its checker."""
+    installed its checker. The station's own programs have no payment."""
+    if client.is_station:
+        return
     if _payment_confirmation_checker is None:
         raise PaymentGateNotSatisfied(
             message=(
@@ -173,7 +175,10 @@ def _get_slot(slot_id):
 def resolve_schedulable(*, program_id, client_id, enrollment_id=None):
     """Load the program, client and order of a scheduling request and run
     the gates that don't depend on the date: the program is approved, the
-    client is active, and the order (if any) is ready for scheduling."""
+    client is active, and the order (if any) is ready for scheduling.
+
+    Without a client it is the station's own program: nobody pays for it,
+    so the payment gates don't apply. It still has to be cleared to air."""
     # --- Resolve program ---------------------------------------------------
     program = Program.objects.filter(pk=program_id).first()
     if program is None:
@@ -181,7 +186,10 @@ def resolve_schedulable(*, program_id, client_id, enrollment_id=None):
 
     # --- Resolve client ----------------------------------------------------
     # Locked, so two bookings cannot both use the client's last paid airing.
-    client = Client.objects.select_for_update().filter(pk=client_id).first()
+    if client_id is None:
+        client = Client.objects.station()
+    else:
+        client = Client.objects.select_for_update().filter(pk=client_id).first()
     if client is None:
         raise ClientNotFound()
 
@@ -253,8 +261,9 @@ def create_airtime_slot(
     ----------
     program_id : UUID
         The approved program to schedule.
-    client_id : UUID
-        The active client booking the airtime.
+    client_id : UUID or None
+        The active client booking the airtime. None for the station's own
+        program.
     scheduled_start, scheduled_end : datetime
         The airtime window. Must be timezone-aware.
     presenter : accounts.User, optional
@@ -717,6 +726,8 @@ def record_customer_confirmation(
         raise ValidationError(message="Write down what the customer disputes.")
 
     slot = _lock_slot(slot_id)
+    if slot.client.is_station:
+        raise ValidationError(message="This is the station's own program, so there is no customer to confirm it.")
     if slot.completion_logged_at is None:
         raise AirtimeSlotNotAired()
     if slot.customer_confirmation_status == CustomerConfirmationStatus.CONFIRMED:

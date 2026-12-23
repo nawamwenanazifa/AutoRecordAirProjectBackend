@@ -52,6 +52,8 @@ class ShowLogViewSet(viewsets.ReadOnlyModelViewSet):
         ).order_by("-scheduled_start")
         if self.action != "list" and self.action != "summary":
             return qs
+        # The station's own programs have no customer to confirm them.
+        qs = qs.exclude(client__is_station=True)
         return self._filter(qs, include_state=self.action == "list")
 
     def _filter(self, qs, *, include_state=True):
