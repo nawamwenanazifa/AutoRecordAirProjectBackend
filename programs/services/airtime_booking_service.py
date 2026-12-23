@@ -23,9 +23,11 @@ from programs.models import AirtimeBooking, AirtimeSlot
 from programs.services.airtime_slot_service import (
     _assert_payment_confirmed,
     _primary_presenter_for,
+    assert_airings_paid_for,
     explain_payment_block,
     is_late_order_paid,
     mark_enrollment_scheduled,
+    notify_scheduled,
     resolve_schedulable,
 )
 
@@ -83,41 +85,27 @@ def _assert_presenter_free(windows, presenter):
         ))
 
 
-def _airings_ordered(enrollment):
-    dates = airing_dates(
-        frequency=enrollment.frequency,
-        period_start=enrollment.booking_start,
-        period_end=enrollment.booking_end,
-    )
-    return len(dates) * len(set(enrollment.times))
-
-
-def _assert_order_can_move(windows, enrollment):
-    """A paid order whose dates have passed may use new ones, but only
-    future ones, and only for as many airings as were ordered."""
+def _assert_not_past(windows):
+    """A paid order whose dates have passed may only move to future ones."""
     past = [start for start, _ in windows if start < timezone.now()]
     if past:
         raise ValidationError(message=(
             f"These airings are already in the past: {_describe(past)}. Choose new dates or times."
         ))
-    ordered = _airings_ordered(enrollment)
-    left = max(ordered - enrollment.airtime_slots.filter(is_deleted=False).count(), 0)
-    if len(windows) > left:
-        raise ValidationError(message=(
-            f"This order paid for {ordered} airings and has {left} left to schedule, "
-            f"but this would schedule {len(windows)}. Choose fewer dates or times."
-        ))
 
 
 def _check_payment(windows, *, client, program, enrollment):
-    """Every date must be paid for. Returns True if they are only covered
-    because a paid order is moving to new dates."""
+    """Every date must be paid for, and no more airings than were paid for.
+    Returns True if they are only covered because a paid order is moving to
+    new dates."""
     unpaid, checked = [], {}
     for start, _ in windows:
         day = timezone.localtime(start).date()
         if day not in checked:
             try:
-                _assert_payment_confirmed(client=client, scheduled_start=day, program=program)
+                _assert_payment_confirmed(
+                    client=client, scheduled_start=day, program=program, enrollment=enrollment,
+                )
                 checked[day] = True
             except PaymentGateNotSatisfied as exc:
                 if exc.code == "PAYMENT_GATE_NOT_CONFIGURED":
@@ -125,15 +113,18 @@ def _check_payment(windows, *, client, program, enrollment):
                 checked[day] = False
         if not checked[day]:
             unpaid.append(start)
-    if unpaid and is_late_order_paid(enrollment=enrollment, program=program):
-        _assert_order_can_move(windows, enrollment)
-        return True
-    if unpaid:
+    moved = bool(unpaid) and is_late_order_paid(enrollment=enrollment, program=program)
+    if moved:
+        _assert_not_past(windows)
+    elif unpaid:
         raise PaymentGateNotSatisfied(message=(
             f"{explain_payment_block(client=client, program=program, enrollment=enrollment)} "
             f"These airings are not paid for: {_describe(unpaid)}. Nothing was scheduled."
         ).strip())
-    return False
+    assert_airings_paid_for(
+        client=client, program=program, starts=[start for start, _ in windows], enrollment=enrollment,
+    )
+    return moved
 
 
 @transaction.atomic
@@ -212,7 +203,7 @@ def book_airtime(
         created_by=actor,
         updated_by=actor,
     )
-    AirtimeSlot.objects.bulk_create([
+    slots = AirtimeSlot.objects.bulk_create([
         AirtimeSlot(
             booking=booking,
             airing_number=number,
@@ -263,6 +254,7 @@ def book_airtime(
             },
         )
     mark_enrollment_scheduled(enrollment, actor=actor)
+    notify_scheduled(slots, actor=actor)
     return booking
 
 

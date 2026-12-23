@@ -121,6 +121,13 @@ class DuplicateRequisition(RequisitionException, BusinessRuleViolation):
     code = "REQUISITION_DUPLICATE"
 
 
+class PossibleDuplicateRequisition(RequisitionException, ConflictError):
+    """§8: a colleague asked for the same thing in the last few days. It may
+    be a different purchase, so the requester can confirm and go on."""
+    message = "A colleague already asked for the same thing."
+    code = "REQUISITION_POSSIBLE_DUPLICATE"
+
+
 class ThresholdExceeded(RequisitionException, BusinessRuleViolation):
     """§8: "Threshold rules (e.g., large amounts require extra approval)."
 
@@ -173,6 +180,7 @@ __all__ = [
     "DuplicateRequisition",
     "InvalidTransition",
     "PaymentAlreadyRecorded",
+    "PossibleDuplicateRequisition",
     "RequisitionAlreadyInStatus",
     "RequisitionCommentNotFound",
     "RequisitionDocumentNotFound",

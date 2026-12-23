@@ -2,6 +2,7 @@
 from rest_framework import serializers
 
 from accounts.models import Department
+from core.utils.money import only_ugx
 from finance.models import Invoice
 
 
@@ -104,7 +105,7 @@ class InvoiceCreateSerializer(serializers.Serializer):
     client = serializers.UUIDField()
     category = serializers.CharField()
     amount = serializers.DecimalField(max_digits=14, decimal_places=2)
-    currency = serializers.CharField(required=False, default="UGX")
+    currency = serializers.CharField(required=False, default="UGX", validators=[only_ugx])
     period_start = serializers.DateField()
     period_end = serializers.DateField()
     due_at = serializers.DateField(required=False, allow_null=True)

@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.access import user_has_capability
+from finance.services.requisition_ledger import running_budgets
 from requisitions.api.filters import RequisitionFilter
 from requisitions.api.permissions import (
     CanApproveRequisition,
@@ -30,6 +31,7 @@ from requisitions.api.permissions import (
 )
 from requisitions.api.serializers import (
     RequisitionActionBodySerializer,
+    RequisitionBudgetSerializer,
     RequisitionCommentCreateSerializer,
     RequisitionCommentSerializer,
     RequisitionCreateSerializer,
@@ -53,6 +55,7 @@ from requisitions.services import (
     extra_approve,
     finance_forward_to_station_manager,
     finance_receive,
+    finance_return,
     finance_send_to_director,
     get_requisition_settings,
     set_extra_approval_amount,
@@ -96,7 +99,7 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
             return RequisitionDocumentUploadSerializer
         if self.action in {
             "submit", "finance_receive_action",
-            "finance_forward_to_sm", "finance_send_to_director",
+            "finance_forward_to_sm", "finance_send_to_director", "finance_return_action",
             "sm_approve", "sm_decline",
             "director_authorize_action", "director_decline_action", "extra_approve_action",
             "execute_payment_action", "close",
@@ -111,7 +114,7 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
         # Finance actions
         if self.action in {
             "finance_receive_action", "finance_forward_to_sm",
-            "finance_send_to_director", "close",
+            "finance_send_to_director", "finance_return_action", "close",
         }:
             return [CanReviewRequisition()]
         # Station Manager actions
@@ -131,6 +134,12 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
     # ---------------------------------------------------------------------
     # CREATE + EDIT DRAFT
     # ---------------------------------------------------------------------
+
+    @action(detail=False, methods=["get"], url_path="budgets", pagination_class=None, filterset_class=None)
+    def budgets(self, request):
+        """GET /requisitions/budgets/ — budgets a requisition can be charged to."""
+        rows = running_budgets().select_related("department")
+        return Response(RequisitionBudgetSerializer(rows, many=True).data)
 
     @action(detail=False, methods=["post"], url_path="create")
     def create_requisition(self, request):
@@ -153,7 +162,10 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
             currency=data.get("currency", "UGX"),
             # Without one, no department budget would ever be checked.
             department_id=data.get("department", requester.department_id),
+            exchange_rate=data.get("exchange_rate"),
             budget_line=data.get("budget_line", ""),
+            budget_id=data.get("budget"),
+            confirm_duplicate=data["confirm_duplicate"],
             payee=data.get("payee", ""),
             actor=request.user,
         )
@@ -171,6 +183,8 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
         # The service takes department_id; the API field is "department".
         if "department" in data:
             data["department_id"] = data.pop("department")
+        if "budget" in data:
+            data["budget_id"] = data.pop("budget")
         req = update_draft(
             requisition_id=pk,
             actor=request.user,
@@ -203,6 +217,17 @@ class RequisitionViewSet(viewsets.ReadOnlyModelViewSet):
             requisition_id=pk,
             actor=request.user,
             comment=serializer.validated_data.get("comment", ""),
+            recommendation=serializer.validated_data.get("recommendation", ""),
+        )
+        return Response(RequisitionDetailSerializer(req).data)
+
+    @action(detail=True, methods=["post"], url_path="finance_return")
+    def finance_return_action(self, request, pk=None):
+        """UNDER_FINANCE_REVIEW or declined → DRAFT, for the requester to correct."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        req = finance_return(
+            requisition_id=pk, actor=request.user, reason=serializer.validated_data.get("reason", ""),
         )
         return Response(RequisitionDetailSerializer(req).data)
 

@@ -37,15 +37,16 @@ from django.db import models
 from accounts.models import Department
 from core.constants.choices import PaymentMethod
 from core.models import BaseModel
+from core.utils.money import ForeignAmountMixin
 from finance.constants import ExpenseCategory as RequisitionCategory
-from requisitions.constants import RequisitionStatus
+from requisitions.constants import FinanceRecommendation, RequisitionStatus
 from requisitions.managers.requisition_manager import (
     ActiveRequisitionManager,
     AllRequisitionManager,
 )
 
 
-class Requisition(BaseModel):
+class Requisition(ForeignAmountMixin, BaseModel):
 
     # -------------------------------------------------------------------------
     # IDENTITY
@@ -109,7 +110,12 @@ class Requisition(BaseModel):
 
     budget_line = models.CharField(
         max_length=100, blank=True, default="",
-        help_text="Optional budget line reference (free text or code).",
+        help_text="Name of the budget chosen. Free text on older requisitions.",
+    )
+    budget = models.ForeignKey(
+        "finance.Budget", related_name="requisitions",
+        null=True, blank=True, on_delete=models.SET_NULL,
+        help_text="The approved budget this is paid from. Without one, the department's budget is checked.",
     )
 
     # -------------------------------------------------------------------------
@@ -150,6 +156,9 @@ class Requisition(BaseModel):
         settings.AUTH_USER_MODEL,
         related_name="requisitions_finance_reviewed",
         null=True, blank=True, on_delete=models.SET_NULL,
+    )
+    finance_recommendation = models.CharField(
+        max_length=10, choices=FinanceRecommendation.choices, blank=True, default="",
     )
     station_manager = models.ForeignKey(
         settings.AUTH_USER_MODEL,

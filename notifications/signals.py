@@ -61,13 +61,20 @@ def requisition_status_changed(*, requisition, previous_status, new_status, acto
     )
     amount = f"{requisition.currency} {requisition.amount_requested:,.0f}"
 
+    advice = f" Finance {requisition.get_finance_recommendation_display().lower()}." if requisition.finance_recommendation else ""
+
     if new_status == RequisitionStatus.SUBMITTED:
         notify_role(_FINANCE, exclude=actor, category=NotificationCategory.REQUISITION_SUBMITTED,
                     title="New requisition", message=f"Requisition {ref} ({amount}) was submitted for review.", **common)
+    elif new_status == RequisitionStatus.DRAFT:
+        notify_user(recipient=requisition.requester, category=NotificationCategory.REQUISITION_DECLINED,
+                    title="Your requisition needs a correction",
+                    message=f"Finance returned {ref}: {extra.get('reason', '')} Correct it and submit it again.",
+                    **common)
     elif new_status == RequisitionStatus.SENT_TO_STATION_MANAGER:
         notify_role(STATION_MANAGER, exclude=actor, category=NotificationCategory.REQUISITION_FORWARDED,
                     title="Requisition needs your approval",
-                    message=f"Requisition {ref} ({amount}) awaits your approval.", **common)
+                    message=f"Requisition {ref} ({amount}) awaits your approval.{advice}", **common)
     elif new_status in (RequisitionStatus.DECLINED_BY_STATION_MANAGER, RequisitionStatus.DECLINED_BY_DIRECTOR):
         who = "Station Manager" if new_status == RequisitionStatus.DECLINED_BY_STATION_MANAGER else "Director"
         notify_role(_FINANCE, exclude=actor, category=NotificationCategory.REQUISITION_DECLINED,

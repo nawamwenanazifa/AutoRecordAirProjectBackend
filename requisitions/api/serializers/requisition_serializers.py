@@ -22,7 +22,9 @@ from requisitions.api.serializers.status_change_serializers import (
     RequisitionStatusChangeSerializer,
 )
 from core.constants.choices import PaymentMethod
-from requisitions.constants import RequisitionStatus
+from core.utils.money import FOREIGN_FIELDS, ForeignAmountSerializer
+from finance.services.requisition_ledger import budget_remaining, budgets_for
+from requisitions.constants import FinanceRecommendation, RequisitionStatus
 from requisitions.models import Requisition, RequisitionSettings
 from requisitions.selectors.requisition_selectors import usual_approval_days
 from requisitions.services import get_requisition_settings, needs_extra_approval
@@ -103,6 +105,10 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
     with_whom = serializers.SerializerMethodField()
     needs_extra_approval = serializers.SerializerMethodField()
     usual_approval_days = serializers.SerializerMethodField()
+    budget_check = serializers.SerializerMethodField()
+    finance_recommendation_display = serializers.CharField(
+        source="get_finance_recommendation_display", read_only=True,
+    )
     payment_method_display = serializers.CharField(source="get_payment_method_display", read_only=True)
     payment_executed_by_name = serializers.CharField(
         source="payment_executed_by.get_full_name", read_only=True,
@@ -127,8 +133,9 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             "department", "department_name",
             "category", "category_display",
             "description", "justification",
-            "amount_requested", "currency",
-            "payee", "budget_line",
+            "amount_requested", "currency", *FOREIGN_FIELDS,
+            "payee", "budget", "budget_line", "budget_check",
+            "finance_recommendation", "finance_recommendation_display",
             "status", "status_display",
             "submitted_at",
             "finance_reviewer", "finance_reviewer_name", "finance_reviewed_at",
@@ -143,6 +150,22 @@ class RequisitionDetailSerializer(serializers.ModelSerializer):
             "created_at", "updated_at",
         ]
         read_only_fields = fields
+
+    def get_budget_check(self, obj):
+        """For the reviewers, until it is authorized: which budgets it has to
+        fit in, and whether it does. None once that is settled."""
+        if obj.status in {
+            RequisitionStatus.DRAFT, RequisitionStatus.AUTHORIZED,
+            RequisitionStatus.PAYMENT_PROCESSED, RequisitionStatus.CLOSED,
+        }:
+            return None
+        return [
+            {
+                "name": budget.name,
+                "fits": obj.amount_requested <= budget_remaining(budget, exclude_requisition_pk=obj.pk),
+            }
+            for budget in budgets_for(obj)
+        ]
 
     def get_needs_extra_approval(self, obj):
         return needs_extra_approval(obj)
@@ -164,19 +187,28 @@ class RequisitionSettingsSerializer(serializers.ModelSerializer):
         extra_kwargs = {"extra_approval_amount": {"min_value": 1, "required": True}}
 
 
-class RequisitionCreateSerializer(serializers.Serializer):
+class RequisitionCreateSerializer(ForeignAmountSerializer):
     """Input for create_requisition service."""
     category = serializers.CharField()
     description = serializers.CharField()
     justification = serializers.CharField()
     amount = serializers.DecimalField(max_digits=14, decimal_places=2)
-    currency = serializers.CharField(required=False, default="UGX")
     department = serializers.UUIDField(required=False, allow_null=True)
     payee = serializers.CharField(required=False, allow_blank=True, max_length=200)
     budget_line = serializers.CharField(required=False, allow_blank=True)
+    budget = serializers.UUIDField(required=False, allow_null=True)
+    confirm_duplicate = serializers.BooleanField(required=False, default=False)
 
 
-class RequisitionUpdateDraftSerializer(serializers.Serializer):
+class RequisitionBudgetSerializer(serializers.Serializer):
+    """A budget a requester can choose. Shows no amounts."""
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    department = serializers.UUIDField(source="department_id")
+    department_name = serializers.CharField(source="department.name", default="")
+
+
+class RequisitionUpdateDraftSerializer(ForeignAmountSerializer):
     """Input for update_draft service. All fields optional."""
     category = serializers.CharField(required=False)
     description = serializers.CharField(required=False)
@@ -184,10 +216,10 @@ class RequisitionUpdateDraftSerializer(serializers.Serializer):
     amount = serializers.DecimalField(
         max_digits=14, decimal_places=2, required=False,
     )
-    currency = serializers.CharField(required=False)
     department = serializers.UUIDField(required=False, allow_null=True)
     payee = serializers.CharField(required=False, allow_blank=True, max_length=200)
     budget_line = serializers.CharField(required=False, allow_blank=True)
+    budget = serializers.UUIDField(required=False, allow_null=True)
 
 
 class RequisitionActionBodySerializer(serializers.Serializer):
@@ -206,4 +238,5 @@ class RequisitionActionBodySerializer(serializers.Serializer):
     comment = serializers.CharField(required=False, allow_blank=True)
     reason = serializers.CharField(required=False, allow_blank=True)
     payment_reference = serializers.CharField(required=False, allow_blank=True, max_length=64)
+    recommendation = serializers.ChoiceField(choices=FinanceRecommendation.choices, required=False)
     payment_method = serializers.ChoiceField(choices=PaymentMethod.choices, required=False)

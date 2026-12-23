@@ -11,6 +11,7 @@ from django.db import transaction
 from accounts.models import Department
 from core.services.audit import record_audit_log
 from core.services.identifiers import generate_reference_number
+from core.utils.money import BASE_CURRENCY, FOREIGN_FIELDS, in_ugx
 from finance.exceptions import ExpenseNotFound
 from finance.models import Expense
 
@@ -48,8 +49,12 @@ def record_expense(
     actor,
     department_id=None,
     payment_method="",
+    exchange_rate=None,
 ):
-    """Record an expense. Reference is auto-generated (EXP-YYYYMMDD-NNNNNN)."""
+    """Record an expense. Reference is auto-generated (EXP-YYYYMMDD-NNNNNN).
+
+    An amount in another currency is booked in UGX at ``exchange_rate``."""
+    amount, original = in_ugx(amount, currency, exchange_rate)
     department = _resolve_department(department_id)
 
     reference = generate_reference_number("EXP", Expense)
@@ -60,7 +65,8 @@ def record_expense(
         description=description,
         paid_to=paid_to,
         amount=amount,
-        currency=currency,
+        currency=BASE_CURRENCY,
+        **original,
         payment_method=payment_method,
         incurred_on=incurred_on,
         department=department,
@@ -117,6 +123,12 @@ def update_expense(
         if value is not None and getattr(expense, field) != value:
             setattr(expense, field, value)
             changed.append(field)
+
+    if "amount" in changed and expense.original_currency:
+        # The new amount is in UGX, so the old foreign one no longer explains it.
+        for field, value in in_ugx(expense.amount, BASE_CURRENCY, None)[1].items():
+            setattr(expense, field, value)
+        changed.extend(FOREIGN_FIELDS)
 
     if department_id is not None:
         dept = _resolve_department(department_id)

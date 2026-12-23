@@ -1,11 +1,23 @@
 """programs/api/serializers/program_serializers.py"""
 from rest_framework import serializers
 
+from core.access import user_has_capability
 from core.constants.choices import ApprovalStatus
 from programs.models import Program
 
 
-class ProgramListSerializer(serializers.ModelSerializer):
+class HidePriceMixin:
+    """Prices are for staff who see every program, not for its presenter."""
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        if request is not None and not user_has_capability(request.user, "program.view_all"):
+            data["amount"] = None
+        return data
+
+
+class ProgramListSerializer(HidePriceMixin, serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True)
     approval_status_display = serializers.CharField(
         source="get_approval_status_display", read_only=True,
@@ -27,7 +39,7 @@ class ProgramListSerializer(serializers.ModelSerializer):
         ]
 
 
-class ProgramDetailSerializer(serializers.ModelSerializer):
+class ProgramDetailSerializer(HidePriceMixin, serializers.ModelSerializer):
     payment_confirmed = serializers.BooleanField(read_only=True)
     director_approved = serializers.SerializerMethodField()
     is_cleared = serializers.BooleanField(read_only=True)

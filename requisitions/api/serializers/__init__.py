@@ -9,6 +9,7 @@ from requisitions.api.serializers.document_serializers import (  # noqa: F401
 )
 from requisitions.api.serializers.requisition_serializers import (  # noqa: F401
     RequisitionActionBodySerializer,
+    RequisitionBudgetSerializer,
     RequisitionCreateSerializer,
     RequisitionDetailSerializer,
     RequisitionListSerializer,
@@ -21,6 +22,7 @@ from requisitions.api.serializers.status_change_serializers import (  # noqa: F4
 
 __all__ = [
     "RequisitionActionBodySerializer",
+    "RequisitionBudgetSerializer",
     "RequisitionCommentCreateSerializer",
     "RequisitionCommentSerializer",
     "RequisitionCreateSerializer",

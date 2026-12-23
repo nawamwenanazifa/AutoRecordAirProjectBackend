@@ -46,7 +46,7 @@ def setup(db):
         "presenter": make_user("presenter"),
     }
     client, program = ClientFactory(), make_program()
-    pay(make_invoice(client), "100000.00", recorder=people["desk"], confirmer=people["finance"])
+    pay(make_invoice(client, amount="150000.00"), "150000.00", recorder=people["desk"], confirmer=people["finance"])
     product = Product.objects.create(
         name="Morning spot", program=program, category="advert", default_price=Decimal("50000"),
     )

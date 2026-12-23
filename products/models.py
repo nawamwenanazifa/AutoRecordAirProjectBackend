@@ -148,6 +148,11 @@ class Enrollment(BaseModel):
         blank=True,
         related_name="enrollments",
     )
+    airings_invoiced = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="How many airings the invoice was raised for. Empty for orders invoiced before this was recorded.",
+    )
     notes = models.TextField(blank=True)
 
     class Meta:

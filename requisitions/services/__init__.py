@@ -32,6 +32,7 @@ from requisitions.services.requisition_workflow_service import (  # noqa: F401
     execute_payment,
     finance_forward_to_station_manager,
     finance_receive,
+    finance_return,
     finance_send_to_director,
     register_finance_reservation_hook,
     register_notification_hook,
@@ -53,6 +54,7 @@ __all__ = [
     # Workflow — ordered by lifecycle stage
     "submit_requisition",
     "finance_receive",
+    "finance_return",
     "finance_forward_to_station_manager",
     "station_manager_approve",
     "station_manager_decline",

@@ -42,6 +42,8 @@ from core.constants.roles.role_groups import (
 from core.constants.roles.roles import (
     ACCOUNTANT,
     ADMIN,
+    ALL_ROLES,
+    CLIENT,
     DIRECTOR,
     FINANCE,
     FINANCE_MANAGER,
@@ -106,7 +108,7 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
     # never stuck when that accountant issued the invoice (maker-checker).
     _c("finance.confirm_payment", "Finance", "Confirm or reject a recorded payment", [FINANCE_DESK, DIRECTOR],
        "Nobody can confirm a payment they recorded themselves, or one against an invoice they issued."),
-    _c("finance.authorize", "Finance", "Approve budgets and purchase orders", FINANCE_AUTHORIZERS),
+    _c("finance.authorize", "Finance", "Approve budgets, purchase orders and journal entries", FINANCE_AUTHORIZERS),
     _c("finance.view_reports", "Finance", "View finance statements (income statement, summary)", FINANCE_VIEWERS),
     _c("finance.view_invoices", "Finance", "View invoices, receipts and client ledgers",
        [FINANCE_VIEWERS, CLIENT_DESK]),
@@ -128,6 +130,8 @@ CAPABILITIES: tuple[CapabilityDef, ...] = (
        "Clients are messaged automatically the moment a payment is recorded or confirmed and an invoice is issued."),
 
     # --- Programs and airtime (§2.B, §2.E) ---------------------------------
+    _c("program.view_all", "Programs", "See every program and its price",
+       ALL_ROLES - {CLIENT, PRESENTER, PRODUCER}, "Presenters and producers see only the programs they present or produce."),
     _c("program.create", "Programs", "Create programs and categories", PROGRAM_AUTHORITIES),
     _c("program.update", "Programs", "Edit programs", PROGRAM_AUTHORITIES),
     _c("program.approve", "Programs", "Approve or reject a program", PROGRAM_AUTHORITIES),

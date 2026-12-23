@@ -2,6 +2,7 @@
 from rest_framework import serializers
 
 from accounts.models import Department
+from core.utils.money import only_ugx
 from finance.models import Budget
 from finance.services.requisition_ledger import budget_usage
 
@@ -78,7 +79,7 @@ class BudgetCreateSerializer(serializers.Serializer):
     """Input for create_budget service."""
     name = serializers.CharField()
     amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=0)
-    currency = serializers.CharField(required=False, default="UGX")
+    currency = serializers.CharField(required=False, default="UGX", validators=[only_ugx])
     period_start = serializers.DateField()
     period_end = serializers.DateField()
     department = serializers.PrimaryKeyRelatedField(

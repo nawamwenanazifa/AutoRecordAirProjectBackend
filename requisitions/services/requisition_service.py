@@ -15,6 +15,10 @@ submits a requisition with the SAME amount and an equivalent
 description (case-insensitive exact match) within the last 24 hours.
 This is deliberately narrow: a legitimate resubmission the next day
 sails through. An accidental double-click does not.
+
+The same amount and description from a COLLEAGUE within 7 days may be the
+same purchase asked for twice, so the requester is told about it and has to
+confirm that theirs is a different one.
 """
 from __future__ import annotations
 
@@ -24,16 +28,22 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import Department
+from core.exceptions import ValidationError
 from core.services.audit import record_audit_log
 from core.services.identifiers import generate_reference_number
+from core.utils.money import BASE_CURRENCY, in_ugx
+from finance.services.requisition_ledger import running_budgets
 from requisitions.constants import RequisitionAction, RequisitionStatus
 from requisitions.exceptions import (
     DuplicateRequisition,
+    PossibleDuplicateRequisition,
     RequisitionNotEditable,
     RequisitionNotFound,
 )
 from requisitions.models import Requisition
 
+
+COLLEAGUE_WINDOW_DAYS = 7
 
 # =============================================================================
 # INTERNAL HELPERS
@@ -81,6 +91,32 @@ def _check_duplicate(*, requester, amount, description, exclude_pk=None):
         raise DuplicateRequisition()
 
 
+def _check_colleague_duplicate(*, requester, amount, description):
+    other = (
+        Requisition.objects.filter(
+            amount_requested=amount, description__iexact=description.strip(),
+            created_at__gte=timezone.now() - timedelta(days=COLLEAGUE_WINDOW_DAYS),
+        )
+        .exclude(requester=requester).exclude(status=RequisitionStatus.DRAFT)
+        .select_related("requester").order_by("-created_at").first()
+    )
+    if other is not None:
+        name = other.requester.get_full_name() or other.requester.username
+        raise PossibleDuplicateRequisition(message=(
+            f"{name} already asked for this, for the same amount: {other.requisition_number}, "
+            f"{timezone.localtime(other.created_at):%d %b %Y}. Go on only if yours is a different purchase."
+        ))
+
+
+def _resolve_budget(budget_id):
+    if budget_id is None:
+        return None
+    budget = running_budgets().filter(pk=budget_id).first()
+    if budget is None:
+        raise ValidationError(message="Choose a budget that is approved and running.")
+    return budget
+
+
 def _resolve_department(department_id):
     """Resolve a department_id to a Department row, or None.
 
@@ -105,10 +141,13 @@ def create_requisition(
     justification,
     amount,
     actor,
-    currency="UGX",
+    currency=BASE_CURRENCY,
+    exchange_rate=None,
     department_id=None,
     budget_line="",
+    budget_id=None,
     payee="",
+    confirm_duplicate=False,
 ):
     """Create a requisition in DRAFT state.
 
@@ -123,21 +162,26 @@ def create_requisition(
     description, justification : str
         What and why. Both required by the spec (§4).
     amount : Decimal
-        The amount being requested, in the station currency.
+        The amount being requested, in ``currency``.
     actor : accounts.User
         Who is performing the create. Goes into the audit trail.
     currency : str, optional
-        Defaults to UGX.
+        Defaults to UGX. Any other needs ``exchange_rate``, and the
+        amount is kept in UGX with the original beside it.
     department_id : UUID, optional
         Attaches the requisition to a department for reporting.
     budget_line : str, optional
-        Free-text reference to a budget line (§4 "Budget Line").
+        Free-text reference to a budget line, used when no budget is chosen.
+    budget_id : UUID, optional
+        The approved budget this is paid from (§4 "Budget Line").
     payee : str, optional
         Supplier or person to be paid; blank means the requester.
 
     Raises
     ------
     DuplicateRequisition — same amount + description within 24 hours.
+    PossibleDuplicateRequisition — a colleague's, within 7 days, unless
+        ``confirm_duplicate`` is set.
 
     Notes
     -----
@@ -145,9 +189,13 @@ def create_requisition(
     number is deterministic at the moment of creation and the audit
     log entry can carry it.
     """
+    amount, original = in_ugx(amount, currency, exchange_rate)
     _check_duplicate(
         requester=requester, amount=amount, description=description,
     )
+    if not confirm_duplicate:
+        _check_colleague_duplicate(requester=requester, amount=amount, description=description)
+    budget = _resolve_budget(budget_id)
 
     department = _resolve_department(department_id)
     reference = generate_reference_number(
@@ -162,8 +210,10 @@ def create_requisition(
         description=description.strip(),
         justification=justification.strip(),
         amount_requested=amount,
-        currency=currency,
-        budget_line=budget_line,
+        currency=BASE_CURRENCY,
+        **original,
+        budget=budget,
+        budget_line=budget.name[:100] if budget else budget_line,
         payee=(payee or "").strip(),
         status=RequisitionStatus.DRAFT,
         created_by=actor,
@@ -197,8 +247,10 @@ def update_draft(
     justification=None,
     amount=None,
     currency=None,
+    exchange_rate=None,
     department_id=UNCHANGED,
     budget_line=None,
+    budget_id=UNCHANGED,
     payee=None,
 ):
     """Update an existing DRAFT requisition. Only supplied fields change.
@@ -222,12 +274,23 @@ def update_draft(
     # Track which fields actually changed so the audit log records a
     # meaningful diff and the DB write is minimal.
     changed = []
+    if amount is not None:
+        amount, original = in_ugx(amount, currency or BASE_CURRENCY, exchange_rate)
+        for field, value in original.items():
+            if getattr(req, field) != value:
+                setattr(req, field, value)
+                changed.append(field)
+    if budget_id is not UNCHANGED:
+        budget = _resolve_budget(budget_id)
+        if req.budget_id != (budget.pk if budget else None):
+            req.budget = budget
+            changed.append("budget")
+            budget_line = budget.name[:100] if budget else ""
     for field, value in (
         ("category", category),
         ("description", description),
         ("justification", justification),
         ("amount_requested", amount),
-        ("currency", currency),
         ("budget_line", budget_line),
         ("payee", payee.strip() if payee is not None else None),
     ):

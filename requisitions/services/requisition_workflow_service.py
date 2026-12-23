@@ -48,8 +48,9 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
+from core.exceptions import BusinessRuleViolation
 from core.services.audit import record_audit_log
-from requisitions.constants import RequisitionAction, RequisitionStatus
+from requisitions.constants import FinanceRecommendation, RequisitionAction, RequisitionStatus
 from requisitions.exceptions import (
     InvalidTransition,
     PaymentAlreadyRecorded,
@@ -349,12 +350,14 @@ def finance_receive(*, requisition_id, actor):
 
 
 @transaction.atomic
-def finance_forward_to_station_manager(*, requisition_id, actor, comment=""):
+def finance_forward_to_station_manager(*, requisition_id, actor, comment="", recommendation=""):
     """UNDER_FINANCE_REVIEW → SENT_TO_STATION_MANAGER (§3 step 3).
 
     The comment parameter becomes the "Finance Comment" the spec
     mentions in §4 (Review Fields). It's stored in the status-change
-    history row, so the timeline reads as a conversation.
+    history row, so the timeline reads as a conversation. The
+    recommendation (§5 "recommend approval or rejection") is advice: the
+    Station Manager still decides.
     """
     req = _get_requisition(requisition_id)
     # Also from DECLINED_BY_STATION_MANAGER: a declined requisition is
@@ -364,6 +367,15 @@ def finance_forward_to_station_manager(*, requisition_id, actor, comment=""):
         RequisitionStatus.DECLINED_BY_STATION_MANAGER,
     })
     _assert_actor_not_requester(req, actor)
+    if recommendation == FinanceRecommendation.REJECT and not comment.strip():
+        raise BusinessRuleViolation(
+            message="Say why you recommend rejecting it.", code="REQUISITION_REASON_REQUIRED",
+        )
+    if recommendation:
+        req.finance_recommendation = recommendation
+        req.save(update_fields=["finance_recommendation", "updated_at"])
+        label = FinanceRecommendation(recommendation).label
+        comment = f"{label}: {comment}" if comment.strip() else f"{label}."
 
     return _transition(
         requisition=req,
@@ -371,6 +383,46 @@ def finance_forward_to_station_manager(*, requisition_id, actor, comment=""):
         new_status=RequisitionStatus.SENT_TO_STATION_MANAGER,
         action=RequisitionAction.FINANCE_FORWARDED,
         reason=comment,
+        extra={"recommendation": recommendation} if recommendation else None,
+    )
+
+
+@transaction.atomic
+def finance_return(*, requisition_id, actor, reason):
+    """Back to DRAFT, for the requester to correct and submit again.
+
+    From UNDER_FINANCE_REVIEW, or from a declined state, which is also
+    with Finance. The whole chain starts over when it is submitted again,
+    so what the earlier reviewers decided no longer stands.
+    """
+    if not (reason or "").strip():
+        raise BusinessRuleViolation(
+            message="Say what the requester has to correct.", code="REQUISITION_REASON_REQUIRED",
+        )
+    req = _get_requisition(requisition_id)
+    _assert_status(req, {
+        RequisitionStatus.UNDER_FINANCE_REVIEW,
+        RequisitionStatus.DECLINED_BY_STATION_MANAGER,
+        RequisitionStatus.DECLINED_BY_DIRECTOR,
+    })
+    _assert_actor_not_requester(req, actor)
+
+    cleared = (
+        "submitted_at", "finance_reviewer", "finance_reviewed_at", "station_manager", "sm_decided_at",
+        "extra_approver", "extra_approved_at", "director", "director_decided_at",
+    )
+    for field in cleared:
+        setattr(req, field, None)
+    req.finance_recommendation = ""
+    req.save(update_fields=[*cleared, "finance_recommendation", "updated_at"])
+
+    return _transition(
+        requisition=req,
+        actor=actor,
+        new_status=RequisitionStatus.DRAFT,
+        action=RequisitionAction.FINANCE_RETURNED,
+        reason=reason.strip(),
+        extra={"reason": reason.strip()},
     )
 
 
@@ -415,7 +467,6 @@ def station_manager_decline(*, requisition_id, actor, reason):
     # A decline is a substantive decision; a reason is mandatory so
     # the requestor knows what to change next time.
     if not reason or not reason.strip():
-        from core.exceptions import BusinessRuleViolation
         raise BusinessRuleViolation(
             message="A decline reason is required.",
             code="REQUISITION_DECLINE_REASON_REQUIRED",
@@ -521,7 +572,6 @@ def director_decline(*, requisition_id, actor, reason):
     again or close it. Until then payment cannot be executed.
     """
     if not reason or not reason.strip():
-        from core.exceptions import BusinessRuleViolation
         raise BusinessRuleViolation(
             message="A decline reason is required.",
             code="REQUISITION_DECLINE_REASON_REQUIRED",
@@ -577,7 +627,6 @@ def execute_payment(*, requisition_id, actor, payment_reference, payment_method=
 
     _assert_actor_not_requester(req, actor)
     if not (payment_reference or "").strip():
-        from core.exceptions import BusinessRuleViolation
         raise BusinessRuleViolation(
             message="A payment reference (cheque, transfer or receipt number) is required.",
             code="REQUISITION_PAYMENT_REFERENCE_REQUIRED",
@@ -647,6 +696,7 @@ __all__ = [
     "execute_payment",
     "finance_forward_to_station_manager",
     "finance_receive",
+    "finance_return",
     "finance_send_to_director",
     "register_budget_checker",
     "register_finance_reservation_hook",

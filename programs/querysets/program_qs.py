@@ -19,6 +19,13 @@ class ProgramQuerySet(SoftDeleteQuerySet):
     def for_category(self, category_id):
         return self.filter(category_id=category_id)
 
+    def presented_by(self, user):
+        """Programs the user presents or produces."""
+        return self.filter(
+            Q(presenter=user) | Q(producer=user)
+            | Q(pk__in=user.program_assignments.filter(is_deleted=False).values("program"))
+        )
+
     def search(self, term):
         if not term:
             return self

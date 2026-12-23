@@ -79,6 +79,7 @@ class StaffNotesMixin(serializers.Serializer):
 class AirtimeSlotListSerializer(ScheduleDetailsMixin, StaffNotesMixin, serializers.ModelSerializer):
     program_name = serializers.CharField(source="program.name", read_only=True)
     client_display = serializers.CharField(source="client.display_name", read_only=True)
+    station_program = serializers.BooleanField(source="client.is_station", read_only=True)
     presenter_name = serializers.CharField(
         source="presenter.get_full_name", read_only=True,
     )
@@ -90,7 +91,7 @@ class AirtimeSlotListSerializer(ScheduleDetailsMixin, StaffNotesMixin, serialize
         model = AirtimeSlot
         fields = [
             "id", "program", "program_name",
-            "client", "client_display",
+            "client", "client_display", "station_program",
             "enrollment", "product_name",
             "presenter", "presenter_name",
             "scheduled_start", "scheduled_end",
@@ -126,6 +127,7 @@ class AirtimeSlotDetailSerializer(ScheduleDetailsMixin, StaffNotesMixin, seriali
     instructions = serializers.SerializerMethodField()
     program_name = serializers.CharField(source="program.name", read_only=True)
     client_display = serializers.CharField(source="client.display_name", read_only=True)
+    station_program = serializers.BooleanField(source="client.is_station", read_only=True)
     presenter_name = serializers.CharField(
         source="presenter.get_full_name", read_only=True,
     )
@@ -143,7 +145,7 @@ class AirtimeSlotDetailSerializer(ScheduleDetailsMixin, StaffNotesMixin, seriali
         model = AirtimeSlot
         fields = [
             "id", "program", "program_name",
-            "client", "client_display",
+            "client", "client_display", "station_program",
             "presenter", "presenter_name",
             "scheduled_start", "scheduled_end",
             "clearance_status", "clearance_status_display",
@@ -171,10 +173,27 @@ class AirtimeSlotDetailSerializer(ScheduleDetailsMixin, StaffNotesMixin, seriali
         return obj.booking.instructions
 
 
-class AirtimeBookingCreateSerializer(serializers.Serializer):
+class StationProgramMixin(serializers.Serializer):
+    """A client, or ``station_program`` for a program the station airs for
+    itself. It has to be said outright, so a forgotten client is an error."""
+    client = serializers.UUIDField(required=False, allow_null=True, default=None)
+    station_program = serializers.BooleanField(default=False)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if not attrs["station_program"]:
+            if attrs["client"] is None:
+                raise serializers.ValidationError({"client": "Choose the client."})
+        elif attrs["client"] or attrs.get("enrollment"):
+            raise serializers.ValidationError(
+                {"station_program": "The station's own program has no client or order."}
+            )
+        return attrs
+
+
+class AirtimeBookingCreateSerializer(StationProgramMixin):
     """Input for the book_airtime service: a whole booking at once."""
     program = serializers.UUIDField()
-    client = serializers.UUIDField()
     enrollment = serializers.UUIDField(required=False, allow_null=True)
     presenter = serializers.PrimaryKeyRelatedField(
         queryset=User.objects.all(), required=False, allow_null=True,
@@ -193,6 +212,7 @@ class AirtimeBookingCreateSerializer(serializers.Serializer):
     instructions = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate(self, attrs):
+        attrs = super().validate(attrs)
         if attrs["frequency"] == BookingFrequency.ONCE:
             attrs["period_end"] = attrs["period_start"]
         elif attrs.get("period_end") is None:
@@ -206,14 +226,13 @@ class AirtimeBookingCreateSerializer(serializers.Serializer):
         return attrs
 
 
-class AirtimeSlotCreateSerializer(serializers.Serializer):
+class AirtimeSlotCreateSerializer(StationProgramMixin):
     """Input for create_airtime_slot service.
 
     The service performs the three §2.E gates (approval, active client,
     confirmed payment). This serializer only validates shape.
     """
     program = serializers.UUIDField()
-    client = serializers.UUIDField()
     scheduled_start = serializers.DateTimeField()
     scheduled_end = serializers.DateTimeField()
     presenter = serializers.PrimaryKeyRelatedField(
@@ -223,6 +242,7 @@ class AirtimeSlotCreateSerializer(serializers.Serializer):
     enrollment = serializers.UUIDField(required=False, allow_null=True)
 
     def validate(self, attrs):
+        attrs = super().validate(attrs)
         if attrs["scheduled_end"] <= attrs["scheduled_start"]:
             raise serializers.ValidationError(
                 {"scheduled_end": "Must be after scheduled_start."}

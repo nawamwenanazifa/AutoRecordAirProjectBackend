@@ -117,10 +117,35 @@ def explain_payment_block(*, client, program, enrollment=None):
     return _payment_block_explainer(client=client, program=program, enrollment=enrollment)
 
 
-def _assert_payment_confirmed(*, client, scheduled_start, program=None):
+_airing_limit_explainer = None
+
+
+def register_airing_limit_explainer(fn):
+    """Install the function that says why airings are more than was paid
+    for. It takes ``client``, ``program``, ``starts``, ``enrollment`` and
+    ``exclude_slot``, and returns "" when they are paid for. Called by
+    Finance."""
+    global _airing_limit_explainer
+    _airing_limit_explainer = fn
+
+
+def assert_airings_paid_for(*, client, program, starts, enrollment=None, exclude_slot=None):
+    """A payment covers a number of airings, not everything in its dates."""
+    if client.is_station or _airing_limit_explainer is None:
+        return
+    problem = _airing_limit_explainer(
+        client=client, program=program, starts=starts, enrollment=enrollment, exclude_slot=exclude_slot,
+    )
+    if problem:
+        raise PaymentGateNotSatisfied(message=problem, code="AIRINGS_NOT_PAID_FOR")
+
+
+def _assert_payment_confirmed(*, client, scheduled_start, program=None, enrollment=None):
     """Gate 3 of §2.E. Raises PaymentGateNotSatisfied if the payment
     cannot be verified — including the case where Finance has not yet
-    installed its checker."""
+    installed its checker. The station's own programs have no payment."""
+    if client.is_station:
+        return
     if _payment_confirmation_checker is None:
         raise PaymentGateNotSatisfied(
             message=(
@@ -131,7 +156,7 @@ def _assert_payment_confirmed(*, client, scheduled_start, program=None):
         )
 
     if not _payment_confirmation_checker(
-        client=client, scheduled_start=scheduled_start, program=program,
+        client=client, scheduled_start=scheduled_start, program=program, enrollment=enrollment,
     ):
         raise PaymentGateNotSatisfied()
 
@@ -150,14 +175,21 @@ def _get_slot(slot_id):
 def resolve_schedulable(*, program_id, client_id, enrollment_id=None):
     """Load the program, client and order of a scheduling request and run
     the gates that don't depend on the date: the program is approved, the
-    client is active, and the order (if any) is ready for scheduling."""
+    client is active, and the order (if any) is ready for scheduling.
+
+    Without a client it is the station's own program: nobody pays for it,
+    so the payment gates don't apply. It still has to be cleared to air."""
     # --- Resolve program ---------------------------------------------------
     program = Program.objects.filter(pk=program_id).first()
     if program is None:
         raise ProgramNotFound()
 
     # --- Resolve client ----------------------------------------------------
-    client = Client.objects.filter(pk=client_id).first()
+    # Locked, so two bookings cannot both use the client's last paid airing.
+    if client_id is None:
+        client = Client.objects.station()
+    else:
+        client = Client.objects.select_for_update().filter(pk=client_id).first()
     if client is None:
         raise ClientNotFound()
 
@@ -229,8 +261,9 @@ def create_airtime_slot(
     ----------
     program_id : UUID
         The approved program to schedule.
-    client_id : UUID
-        The active client booking the airtime.
+    client_id : UUID or None
+        The active client booking the airtime. None for the station's own
+        program.
     scheduled_start, scheduled_end : datetime
         The airtime window. Must be timezone-aware.
     presenter : accounts.User, optional
@@ -261,6 +294,10 @@ def create_airtime_slot(
         client=client,
         scheduled_start=scheduled_start,
         program=program,
+        enrollment=enrollment,
+    )
+    assert_airings_paid_for(
+        client=client, program=program, starts=[scheduled_start], enrollment=enrollment,
     )
 
     # --- Overlap check -----------------------------------------------------
@@ -300,6 +337,7 @@ def create_airtime_slot(
     )
 
     mark_enrollment_scheduled(enrollment, actor=actor)
+    notify_scheduled([slot], actor=actor)
     return slot
 
 
@@ -318,11 +356,21 @@ def _assert_still_airable(slot):
     if client.status != ClientStatus.ACTIVE:
         raise ClientNotActive()
     try:
-        _assert_payment_confirmed(client=client, scheduled_start=slot.scheduled_start, program=program)
+        _assert_payment_confirmed(
+            client=client, scheduled_start=slot.scheduled_start, program=program, enrollment=slot.enrollment,
+        )
     except PaymentGateNotSatisfied:
         # A booking may have moved a paid order to new dates.
         if slot.booking_id is None or not is_late_order_paid(enrollment=slot.enrollment, program=program):
             raise
+
+
+def _assert_slot_paid_for(slot):
+    Client.objects.select_for_update().filter(pk=slot.client_id).first()
+    assert_airings_paid_for(
+        client=slot.client, program=slot.program, starts=[slot.scheduled_start],
+        enrollment=slot.enrollment, exclude_slot=slot.pk,
+    )
 
 
 def _lock_slot(slot_id):
@@ -346,10 +394,19 @@ def clear_airtime_slot(*, slot_id, actor):
         AirtimeSlotAlreadyCleared
         ProgramNotApproved / ClientNotActive / PaymentGateNotSatisfied
     """
+    slot = _clear(slot_id, actor=actor)
+    _notify_cleared([slot], actor=actor)
+    return slot
+
+
+def _clear(slot_id, *, actor):
     slot = _lock_slot(slot_id)
     if slot.clearance_status == ClearanceStatus.CLEARED:
         raise AirtimeSlotAlreadyCleared()
     _assert_still_airable(slot)
+    if slot.clearance_status == ClearanceStatus.BLOCKED:
+        # Off air it gave up its place, which another airing may have taken.
+        _assert_slot_paid_for(slot)
 
     slot.clearance_status = ClearanceStatus.CLEARED
     slot.cleared_by = actor
@@ -379,27 +436,64 @@ def clear_airtime_booking(*, slot_id, actor):
         return clear_airtime_slot(slot_id=slot_id, actor=actor)
     pending = list(
         AirtimeSlot.objects.pending_clearance()
-        .filter(booking_id=slot.booking_id).values_list("pk", flat=True)
+        .filter(booking_id=slot.booking_id).order_by("scheduled_start").values_list("pk", flat=True)
     )
     if not pending:
         raise AirtimeSlotAlreadyCleared()
-    for pk in pending:
-        clear_airtime_slot(slot_id=pk, actor=actor)
+    _notify_cleared([_clear(pk, actor=actor) for pk in pending], actor=actor)
     return _get_slot(slot_id)
 
 
-def _notify_presenter(presenter, slot, *, title, message, actor, priority=NotificationPriority.NORMAL):
+def _notify_presenter(presenter, slot, *, title, message, actor, priority=NotificationPriority.NORMAL, email=True):
     if presenter is None or presenter.pk == actor.pk:
         return
     notify_user(
         recipient=presenter, actor=actor, title=title, message=message,
-        link="/presenter", priority=priority,
+        link="/presenter", priority=priority, email=email,
         entity="programs.AirtimeSlot", entity_id=slot.pk,
     )
 
 
 def _when(value):
     return timezone.localtime(value).strftime("%a %d %b, %H:%M")
+
+
+def _notify_presenters_of(slots, *, title, message, actor, **options):
+    """Tell each presenter once about all their airings in ``slots``.
+
+    ``title`` and ``message`` may use {what}, the program and client, and
+    {when}, the first times and how many more there are.
+    """
+    by_presenter = {}
+    for slot in slots:
+        by_presenter.setdefault(slot.presenter or slot.program.presenter, []).append(slot)
+    for presenter, theirs in by_presenter.items():
+        times = ", ".join(_when(s.scheduled_start) for s in theirs[:3])
+        names = {
+            "what": f"{theirs[0].program.name} for {theirs[0].client.display_name}",
+            "client": theirs[0].client.display_name,
+            "when": f"{times} and {len(theirs) - 3} more" if len(theirs) > 3 else times,
+        }
+        _notify_presenter(
+            presenter, theirs[0], actor=actor, title=title.format(**names), message=message.format(**names), **options,
+        )
+
+
+def notify_scheduled(slots, *, actor):
+    """Airings were booked. In the app only: it may still change until it
+    is cleared, and clearing sends the real notice."""
+    _notify_presenters_of(
+        slots, actor=actor, email=False,
+        title="New airings for you: {client}" if len(slots) > 1 else "New airing for you: {client}",
+        message="You present {what} on {when}. Wait until it is cleared before you air it.",
+    )
+
+
+def _notify_cleared(slots, *, actor):
+    """§2.E step 7: the presenter is notified once scheduling is approved."""
+    _notify_presenters_of(
+        slots, actor=actor, title="Cleared to air: {client}", message="You can air {what} on {when}.",
+    )
 
 
 @transaction.atomic
@@ -420,6 +514,16 @@ def block_airtime_slot(*, slot_id, reason, actor):
     if slot.clearance_status == ClearanceStatus.BLOCKED:
         raise AirtimeSlotAlreadyBlocked()
 
+    _take_off_air(slot, actor=actor, reason=reason)
+    _notify_presenter(
+        slot.presenter or slot.program.presenter, slot, actor=actor, priority=NotificationPriority.HIGH,
+        title=f"Off air: {slot.program.name}",
+        message=f"Do not air {slot.client.display_name} on {_when(slot.scheduled_start)}. Reason: {reason}",
+    )
+    return slot
+
+
+def _take_off_air(slot, *, actor, reason):
     previous = slot.clearance_status
     slot.clearance_status = ClearanceStatus.BLOCKED
     slot.cleared_by = None
@@ -437,12 +541,27 @@ def block_airtime_slot(*, slot_id, reason, actor):
         entity_id=slot.pk,
         extra={"reason": reason, "previous_status": previous},
     )
-    _notify_presenter(
-        slot.presenter or slot.program.presenter, slot, actor=actor, priority=NotificationPriority.HIGH,
-        title=f"Off air: {slot.program.name}",
-        message=f"Do not air {slot.client.display_name} on {_when(slot.scheduled_start)}. Reason: {reason}",
+
+
+@transaction.atomic
+def take_airings_off_air(*, slot_ids, reason, actor):
+    """Take several airings off air for one reason, and tell each
+    presenter once. Airings already off air or aired are left alone.
+    Returns how many were taken off."""
+    slots = list(
+        AirtimeSlot.objects.select_for_update(of=("self",))
+        .select_related("program__presenter", "client", "presenter")
+        .filter(pk__in=slot_ids, completion_logged_at__isnull=True)
+        .exclude(clearance_status=ClearanceStatus.BLOCKED)
+        .order_by("scheduled_start")
     )
-    return slot
+    for slot in slots:
+        _take_off_air(slot, actor=actor, reason=reason)
+    _notify_presenters_of(
+        slots, actor=actor, priority=NotificationPriority.HIGH, title="Off air: {client}",
+        message="Do not air {what} on {when}. Reason: " + reason.replace("{", "{{").replace("}", "}}"),
+    )
+    return len(slots)
 
 
 @transaction.atomic
@@ -488,6 +607,12 @@ def change_airtime_slot(*, slot_id, actor, scheduled_start=None, scheduled_end=N
         setattr(slot, field, new[field])
     if moved:
         _assert_still_airable(slot)
+        # On another day, a different invoice may have to pay for it.
+        if (
+            slot.enrollment_id is None and slot.clearance_status != ClearanceStatus.BLOCKED
+            and timezone.localtime(start).date() != timezone.localtime(old_start).date()
+        ):
+            _assert_slot_paid_for(slot)
     if slot.presenter is not None and (moved or "presenter" in changed):
         if AirtimeSlot.objects.overlapping(
             start, end, presenter=slot.presenter, exclude_pk=slot.pk,
@@ -601,6 +726,8 @@ def record_customer_confirmation(
         raise ValidationError(message="Write down what the customer disputes.")
 
     slot = _lock_slot(slot_id)
+    if slot.client.is_station:
+        raise ValidationError(message="This is the station's own program, so there is no customer to confirm it.")
     if slot.completion_logged_at is None:
         raise AirtimeSlotNotAired()
     if slot.customer_confirmation_status == CustomerConfirmationStatus.CONFIRMED:
@@ -638,4 +765,5 @@ __all__ = [
     "create_airtime_slot",
     "log_airtime_completion",
     "register_payment_confirmation_checker",
+    "take_airings_off_air",
 ]
