@@ -159,9 +159,12 @@ def granting_payment_gate():
     def always_true(*, client, scheduled_start, **kwargs):
         return True
 
+    limit = svc._airing_limit_explainer
     svc.register_payment_confirmation_checker(always_true)
+    svc.register_airing_limit_explainer(lambda **kwargs: "")
     yield
     svc._payment_confirmation_checker = original
+    svc._airing_limit_explainer = limit
 
 
 @pytest.fixture

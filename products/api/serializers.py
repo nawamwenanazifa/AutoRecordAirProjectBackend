@@ -98,6 +98,8 @@ class EnrollmentSerializer(serializers.ModelSerializer):
     )
     # What the scheduler needs to know about payment for this order.
     airtime_paid = serializers.BooleanField(read_only=True, default=None)
+    airings_paid = serializers.SerializerMethodField()
+    airings_left = serializers.SerializerMethodField()
     invoice_reference = serializers.CharField(source="invoice.reference_number", read_only=True, default=None)
     invoice_status = serializers.CharField(source="invoice.status", read_only=True, default=None)
     invoice_period_start = serializers.DateField(source="invoice.period_start", read_only=True, default=None)
@@ -134,6 +136,8 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "source",
             "invoice",
             "airtime_paid",
+            "airings_paid",
+            "airings_left",
             "invoice_reference",
             "invoice_status",
             "invoice_period_start",
@@ -143,6 +147,16 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "created_at", "invoice"]
+
+    def get_airings_paid(self, order) -> int:
+        """How many airings the order may have once its invoice is paid."""
+        from finance.services.payment_gate import airings_paid_for
+
+        return airings_paid_for(order)
+
+    def get_airings_left(self, order) -> int | None:
+        booked = getattr(order, "airings_booked", None)
+        return None if booked is None else max(self.get_airings_paid(order) - booked, 0)
 
     def validate_times(self, value):
         if not isinstance(value, list) or not value:

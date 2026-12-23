@@ -21,11 +21,13 @@ class FinanceConfig(AppConfig):
         # Import here, not at module top, to avoid loading apps.models
         # before the app registry is populated.
         from programs.services.airtime_slot_service import (
+            register_airing_limit_explainer,
             register_late_order_checker,
             register_payment_block_explainer,
             register_payment_confirmation_checker,
         )
         from finance.services.payment_gate import (
+            explain_airing_limit,
             explain_payment_block,
             is_late_order_paid,
             is_payment_confirmed,
@@ -34,6 +36,7 @@ class FinanceConfig(AppConfig):
         register_payment_confirmation_checker(is_payment_confirmed)
         register_late_order_checker(is_late_order_paid)
         register_payment_block_explainer(explain_payment_block)
+        register_airing_limit_explainer(explain_airing_limit)
 
         # Requisition §8/§9: budget validation before approval, and the
         # expense ledger entry when payment is executed.

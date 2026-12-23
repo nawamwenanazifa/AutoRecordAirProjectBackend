@@ -28,6 +28,22 @@ _STEPS = {
 _DECLINABLE = {RefundStatus.PENDING, RefundStatus.APPROVED}
 
 
+def _stop_unpaid_airings(refund, *, actor):
+    """Money paid back no longer pays for airtime (§7 "Ensure no unpaid
+    program airs"), so the airings it covered come off air at once."""
+    from clients.models import Client
+    from finance.services.payment_gate import airings_unpaid_after_refund
+    from programs.services.airtime_slot_service import take_airings_off_air
+
+    invoice = refund.payment.invoice
+    # Locked, so no booking uses the money while it is being paid back.
+    Client.objects.select_for_update().filter(pk=invoice.client_id).first()
+    take_airings_off_air(
+        slot_ids=airings_unpaid_after_refund(invoice), actor=actor,
+        reason=f"Payment on invoice {invoice.reference_number} was refunded.",
+    )
+
+
 class RefundViewSet(viewsets.ModelViewSet):
     queryset = Refund.objects.select_related("payment", "payment__invoice", "requested_by").order_by("-created_at")
     serializer_class = RefundSerializer
@@ -96,6 +112,8 @@ class RefundViewSet(viewsets.ModelViewSet):
                 entity_id=refund.pk,
                 extra={"previous_status": previous, "new_status": new_status, "notes": notes},
             )
+            if name == "process":
+                _stop_unpaid_airings(refund, actor=request.user)
         return Response(RefundSerializer(refund).data)
 
     @action(detail=True, methods=["post"])

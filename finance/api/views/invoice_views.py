@@ -7,10 +7,12 @@ creation path, because issuing an invoice is where the reference
 number is generated and the lifecycle begins.
 """
 from datetime import timedelta
+from decimal import Decimal
 
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from core.permissions import Capability
@@ -31,10 +33,27 @@ from finance.api.serializers import (
 from finance.models import Invoice
 from finance.selectors import list_invoices
 from finance.services import cancel_invoice, issue_invoice
+from finance.services.payment_gate import general_airtime_left
 from products.models import Enrollment
 
 REMINDER_DUE_SOON_DAYS = 3
 REMINDER_LIST_SIZE = 5
+
+
+def _check_covers_order(enrollment, data):
+    """An order airs once its invoice is paid, so the invoice must be for
+    that client and for no less than the whole order."""
+    if enrollment.client_id != data["client"]:
+        raise ValidationError({"client": "This order belongs to another client."})
+    if data.get("currency", "UGX") != "UGX":
+        raise ValidationError({"currency": "Orders are priced in UGX, so their invoices must be too."})
+    total = (enrollment.product.final_price * enrollment.quantity).quantize(Decimal("0.01"))
+    if data["amount"] < total:
+        raise ValidationError({"amount": (
+            f"The order costs UGX {total:,.0f}: {enrollment.quantity} at UGX "
+            f"{enrollment.product.final_price:,.0f} each. The invoice cannot be for less. "
+            "The client can still pay it in parts."
+        )})
 
 
 class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
@@ -74,6 +93,8 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
 
         enrollment_id = data.get("enrollment") or request.data.get("enrollment_id")
         enrollment = Enrollment.objects.select_related("product").filter(id=enrollment_id).first() if enrollment_id else None
+        if enrollment is not None:
+            _check_covers_order(enrollment, data)
         program_id = data.get("program") or (enrollment.product.program_id if enrollment and enrollment.product else None)
 
         # 1. Create the invoice
@@ -96,7 +117,8 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
         # maker-checker step (/products/enrollments/{id}/confirm/).
         if enrollment is not None:
             enrollment.invoice = invoice
-            enrollment.save(update_fields=["invoice", "updated_at"])
+            enrollment.airings_invoiced = enrollment.quantity
+            enrollment.save(update_fields=["invoice", "airings_invoiced", "updated_at"])
 
         return Response(
             InvoiceDetailSerializer(invoice).data,
@@ -145,10 +167,19 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
         invoices = (
             Invoice.objects.fully_paid()
             .filter(period_end__gte=timezone.localdate(), client__status=ClientStatus.ACTIVE, client__is_deleted=False)
+            # An order's invoice pays for that order, on the Scheduling Desk.
+            .filter(enrollments__isnull=True)
             .select_related("client", "program").order_by("period_start")
         )
-        clients = {}
+        clients, left = {}, {}
         for inv in invoices:
+            if inv.client_id not in left:
+                left[inv.client_id] = general_airtime_left(inv.client)
+            money = left[inv.client_id].get(inv, 0)
+            price = inv.program.amount if inv.program_id else None
+            airings_left = int(money // price) if price else None
+            if airings_left == 0 or (price is None and money <= 0 < inv.amount):
+                continue  # Every airing it paid for is already scheduled.
             entry = clients.setdefault(inv.client_id, {
                 "id": str(inv.client_id),
                 "display_name": inv.client.display_name,
@@ -162,6 +193,8 @@ class InvoiceViewSet(viewsets.ReadOnlyModelViewSet):
                 "period_end": inv.period_end,
                 "program": str(inv.program_id) if inv.program_id else None,
                 "program_name": inv.program.name if inv.program_id else None,
+                # Unknown when the invoice is for any program, as prices differ.
+                "airings_left": airings_left,
             })
         waiting = Enrollment.objects.filter(
             client__in=list(clients), status=EnrollmentStatus.READY_FOR_SCHEDULING,

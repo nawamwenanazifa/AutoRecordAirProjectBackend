@@ -43,7 +43,8 @@ def _portal_user(client):
 def world(db):
     people = {r: make_user(r) for r in ("reception", "finance", "programs_director", "presenter")}
     client, program = ClientFactory(), make_program()
-    pay(make_invoice(client), "100000.00", recorder=people["reception"], confirmer=people["finance"])
+    # The order below costs 300,000: 6 airings at 50,000.
+    pay(make_invoice(client, amount="300000.00"), "300000.00", recorder=people["reception"], confirmer=people["finance"])
     product = Product.objects.create(
         name="Morning spot", program=program, category="advert", default_price="50000",
     )
@@ -146,8 +147,8 @@ def _late_order(world, **invoice_fields):
     """Make the order a paid one whose dates (3 days, 2 times) have passed."""
     people, client, program, order, start = world
     today = timezone.localdate()
-    invoice = make_invoice(client, days=(-7, -5))
-    pay(invoice, "100000.00", recorder=people["reception"], confirmer=people["finance"])
+    invoice = make_invoice(client, amount="300000.00", days=(-7, -5))
+    pay(invoice, "300000.00", recorder=people["reception"], confirmer=people["finance"])
     type(invoice).objects.filter(pk=invoice.pk).update(**invoice_fields)
     order.booking_start, order.booking_end = today - timedelta(days=7), today - timedelta(days=5)
     order.invoice = invoice
@@ -170,14 +171,14 @@ def test_paid_order_can_move_to_new_dates(world):
     assert api.post(f"{SLOTS}{slot.pk}/clear/", {}, format="json").status_code == 200
     later = str(world[4] + timedelta(days=5))
     r = api.post(BOOK, _payload(world, frequency="once", period_start=later, times=["10:00"]), format="json")
-    assert r.status_code == 400 and "0 left" in str(r.data)
+    assert r.status_code == 422 and "0 left" in str(r.data)
 
 
 def test_moved_order_cannot_exceed_what_was_ordered_or_use_past_dates(world):
     _late_order(world)
     api = _api(world[0]["programs_director"])
     r = api.post(BOOK, _payload(world, period_end=str(world[4] + timedelta(days=3))), format="json")
-    assert r.status_code == 400 and "paid for 6 airings" in str(r.data)
+    assert r.status_code == 422 and "paid for 6 airings" in str(r.data)
     yesterday = str(timezone.localdate() - timedelta(days=1))
     r = api.post(BOOK, _payload(world, frequency="once", period_start=yesterday), format="json")
     assert r.status_code == 400 and "in the past" in str(r.data)
@@ -186,12 +187,12 @@ def test_moved_order_cannot_exceed_what_was_ordered_or_use_past_dates(world):
 
 def test_order_that_is_not_fully_paid_or_not_late_cannot_move(world):
     today = timezone.localdate()
-    invoice = _late_order(world, amount="100001.00")
+    invoice = _late_order(world, amount="300001.00")
     api = _api(world[0]["programs_director"])
     assert "only partly paid" in str(api.post(BOOK, _payload(world), format="json").data)
 
     invoice.refresh_from_db()
-    invoice.amount, invoice.period_end = "100000.00", today
+    invoice.amount, invoice.period_end = "300000.00", today
     invoice.save()
     assert "only for airings from" in str(api.post(BOOK, _payload(world), format="json").data)
 
@@ -256,7 +257,7 @@ def test_queue_shows_each_orders_invoice(world):
 def test_presenter_clash_stops_the_whole_booking_and_names_the_time(world):
     api = _api(world[0]["programs_director"])
     assert api.post(BOOK, _payload(world, frequency="once", times=["17:00"]), format="json").status_code == 201
-    r = api.post(BOOK, _payload(world), format="json")
+    r = api.post(BOOK, _payload(world, times=["17:00"]), format="json")
     assert r.status_code == 409, r.data
     assert "17:00" in str(r.data)
     assert AirtimeSlot.objects.count() == 1
@@ -374,6 +375,10 @@ def test_queue_separates_paid_orders(world):
 
     # The client's general invoice pays for it.
     assert ids("true") == [str(order.pk)] and ids("false") == []
+    # An invoice that is too small for the whole order does not.
+    client.invoices.update(amount="299999.00")
+    assert ids("true") == []
+    client.invoices.update(amount="300000.00")
     # Once that invoice belongs to another order, it no longer does.
     general = client.invoices.get()
     other = Enrollment.objects.create(
