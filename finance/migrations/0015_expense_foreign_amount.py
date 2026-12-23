@@ -2,6 +2,8 @@
 
 from django.db import migrations, models
 
+from core.migration_leftovers import set_aside
+
 
 class Migration(migrations.Migration):
 
@@ -10,6 +12,13 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        set_aside(
+            columns=[
+                ("finance_expense", "exchange_rate"),
+                ("finance_expense", "original_amount"),
+                ("finance_expense", "original_currency"),
+            ],
+        ),
         migrations.AddField(
             model_name="expense",
             name="exchange_rate",

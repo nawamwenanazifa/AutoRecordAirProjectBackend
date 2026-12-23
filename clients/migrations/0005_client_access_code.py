@@ -4,6 +4,8 @@ import django.db.models.deletion
 import uuid
 from django.db import migrations, models
 
+from core.migration_leftovers import set_aside
+
 
 class Migration(migrations.Migration):
 
@@ -12,6 +14,9 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        set_aside(
+            tables=["clients_clientaccesscode"],
+        ),
         migrations.CreateModel(
             name="ClientAccessCode",
             fields=[
