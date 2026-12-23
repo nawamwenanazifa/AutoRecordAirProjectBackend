@@ -128,6 +128,10 @@ def deliver(message_id):
         logger.exception("Sending %s %s failed", msg.channel, msg.pk)
         result = SendResult(ok=False, error=f"{type(exc).__name__}: {exc}")
 
+    return _record_result(msg, result, provider)
+
+
+def _record_result(msg, result, provider):
     msg.provider = (provider or "")[:40]
     if result.ok:
         msg.status = Status.SENT
@@ -191,6 +195,7 @@ def retry_pending(limit=200):
         OutboundMessage.objects
         .filter(status__in=[Status.QUEUED, Status.FAILED], attempts__lt=max_attempts())
         .filter(Q(status=Status.FAILED) | Q(created_at__lte=now - timedelta(minutes=2)))
+        .exclude(purpose=Purpose.ACCESS_CODE)  # only a masked copy is stored
         .order_by("created_at")[:limit]
     )
     sent = []
@@ -258,6 +263,40 @@ def queue_sms(*, phone, body, purpose=Purpose.OTHER, client=None, user=None,
     )
 
 
+def send_secret_sms(*, phone, body, shown_body, purpose, client=None):
+    """Text a one-time code. Only ``shown_body`` is stored, so staff who read
+    sent messages cannot use it. That also means one try: a code that did not
+    arrive is asked for again, not sent late."""
+    to = normalize_phone(phone)
+    reason = "" if sms_enabled() else "SMS is turned off (SMS_ENABLED=False)."
+    msg = OutboundMessage.objects.create(
+        channel=Channel.SMS, purpose=purpose, client=client, to=to, body=shown_body,
+        status=Status.SKIPPED if reason else Status.QUEUED, error=reason, attempts=1,
+    )
+
+    def send():
+        try:
+            backend = get_backend()
+            result, provider = backend.send(to, body), getattr(backend, "name", "")
+        except Exception as exc:  # noqa: BLE001 - a provider bug must not escape
+            logger.exception("Sending code %s failed", msg.pk)
+            result, provider = SendResult(ok=False, error=f"{type(exc).__name__}: {exc}"), ""
+        _record_result(msg, result, provider)
+
+    def run():
+        try:
+            send()
+        finally:
+            close_old_connections()
+
+    if not reason:
+        if _setting("OUTBOX_SEND_IN_BACKGROUND", True):
+            transaction.on_commit(lambda: threading.Thread(target=run, daemon=True).start())
+        else:
+            transaction.on_commit(send)
+    return msg
+
+
 def queue_email(*, address, subject, body, purpose=Purpose.OTHER, client=None, user=None,
                 entity="", entity_id="", actor=None):
     """Store an email and send it once the transaction commits."""
@@ -290,5 +329,6 @@ __all__ = [
     "queue_sms",
     "resend",
     "retry_pending",
+    "send_secret_sms",
     "sms_backend_delivers",
 ]

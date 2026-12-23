@@ -49,7 +49,14 @@ deleted once the logins are created.
 
 ## A client's login
 
-Open the client's page and press **Create login**, or use the terminal:
+A registered client can create their own password: **Sign in > Registered
+client? Create or reset your password**. They give their registered name and
+phone number, and a code texted to that number proves it is them. After that
+they sign in with the phone number or their username. This needs SMS to be set
+up ([MESSAGING.md](MESSAGING.md)); until then the code is only written to the
+server log. A blacklisted client, or one whose login staff removed, gets no code.
+
+Staff can also do it for them. Open the client's page and press **Create login**, or use the terminal:
 
 ```bash
 # A new client and their login

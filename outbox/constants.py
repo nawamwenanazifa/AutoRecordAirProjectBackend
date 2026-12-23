@@ -13,6 +13,7 @@ class Purpose(models.TextChoices):
     PAYMENT_RECEIPT = "payment_receipt", "Official receipt"
     INVOICE_ISSUED = "invoice_issued", "Invoice issued"
     INVOICE_REMINDER = "invoice_reminder", "Invoice reminder"
+    ACCESS_CODE = "access_code", "Sign-in code"
     # To staff
     NOTIFICATION = "notification", "Staff notification"
     OTHER = "other", "Other"

@@ -31,6 +31,7 @@ from accounts.api.token_cookie import clear_refresh_cookie, move_refresh_to_cook
 from accounts.services import two_factor
 from core.exceptions import AuthenticationError
 from core.middleware import log_staff_activity
+from core.validators.contacts import normalize_phone
 from hr.services import clock_in_on_login, clock_out_on_logout
 
 User = get_user_model()
@@ -48,7 +49,13 @@ def _locked_error(minutes):
 
 class LoginSerializer(TokenObtainPairSerializer):
     def validate(self, attrs):
-        username = attrs.get(self.username_field)
+        from clients.services.client_access_service import usernames_for_phone
+
+        typed = attrs.get(self.username_field)
+        # Clients may sign in with their registered phone number. However it
+        # is written, wrong passwords count against that one number.
+        by_phone = usernames_for_phone(typed)
+        username = normalize_phone(typed) if by_phone else typed
         # A locked username is refused before the password is even
         # checked, so guessing cannot continue during the lock.
         minutes = lockout_minutes_left(username)
@@ -57,7 +64,7 @@ class LoginSerializer(TokenObtainPairSerializer):
         try:
             # Password check only; tokens are issued below, or after the
             # second step when two-step sign-in is on.
-            TokenObtainSerializer.validate(self, attrs)
+            self._check_password(attrs, by_phone)
         except exceptions.AuthenticationFailed:
             # Say why only when the password was right, so the message
             # tells nobody which usernames exist.
@@ -71,6 +78,28 @@ class LoginSerializer(TokenObtainPairSerializer):
         if two_factor.two_factor_enabled(self.user):
             return {"two_factor_required": True, "challenge": two_factor.make_challenge(self.user)}
         return sign_in(self.user, self.context["request"])
+
+    def _check_password(self, attrs, by_phone):
+        if not by_phone:
+            TokenObtainSerializer.validate(self, attrs)
+            return
+        matched, failure = [], None
+        # The typed text itself, too: it may also be somebody's username.
+        for name in dict.fromkeys([*by_phone, attrs[self.username_field]]):
+            try:
+                TokenObtainSerializer.validate(self, {**attrs, self.username_field: name})
+                matched.append(self.user)
+            except exceptions.AuthenticationFailed as exc:
+                failure = exc
+        if not matched:
+            raise failure
+        # Two logins of one client show the same records: either will do.
+        if len({user.client_id for user in matched}) > 1:
+            raise AuthenticationError(
+                message="More than one account uses this phone number. Sign in with your username instead.",
+                code="PHONE_NOT_UNIQUE",
+            )
+        self.user = matched[0]
 
 
 def sign_in(user, request):

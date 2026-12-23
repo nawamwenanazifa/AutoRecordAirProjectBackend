@@ -8,8 +8,10 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from core.exceptions import ValidationError
 from core.permissions import Capability
 from outbox.api.serializers import OutboundMessageSerializer, delivery_status
+from outbox.constants import Purpose
 from outbox.models import OutboundMessage
 from outbox.services import resend
 
@@ -35,7 +37,11 @@ class OutboundMessageViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["post"])
     def resend(self, request, pk=None):
-        msg = resend(self.get_object(), actor=request.user)
+        original = self.get_object()
+        if original.purpose == Purpose.ACCESS_CODE:
+            raise ValidationError(message="A sign-in code cannot be sent again. The client can ask for a new one.",
+                                  code="CODE_NOT_RESENDABLE")
+        msg = resend(original, actor=request.user)
         return Response(OutboundMessageSerializer(msg).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["get"])
