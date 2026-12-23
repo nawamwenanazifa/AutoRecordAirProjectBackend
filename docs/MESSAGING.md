@@ -31,6 +31,7 @@ saved, on a background thread (nobody waits for the provider).
 | Payment recorded | Client | Proof of payment, balance due | Same, if the client has an email |
 | Payment confirmed | Client | Receipt number | Same |
 | Invoice issued | Client | Amount and due date | Same |
+| Client creates or resets a password | Client | 6-digit code, one try, hidden in **Sent SMS & Email** | No |
 | Any staff notification (requisitions...) | Staff member | If priority is at least `NOTIFICATIONS_SMS_MIN_PRIORITY` (normal) | Always, if they have an email |
 
 Staff can send a payment or invoice message again from the invoice page

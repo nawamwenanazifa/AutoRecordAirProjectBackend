@@ -31,6 +31,7 @@ from accounts.api.views.auth_views import (
 )
 from accounts.api.views.permission_views import UserPermissionViewSet
 from accounts.api.views.user_views import MyPersonalDataView
+from clients.api.views.client_access_views import ClientAccessConfirmView, ClientAccessRequestView
 
 # SimpleRouter: no browsable API root listing every endpoint.
 router = SimpleRouter()
@@ -51,6 +52,9 @@ urlpatterns = [
     path("auth/password/reset/", PasswordResetRequestView.as_view(), name="password-reset"),
     path("auth/password/reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
     path("auth/password/change/", PasswordChangeView.as_view(), name="password-change"),
+    # A registered client creates or resets a password with a texted code.
+    path("auth/client-access/", ClientAccessRequestView.as_view(), name="client-access"),
+    path("auth/client-access/confirm/", ClientAccessConfirmView.as_view(), name="client-access-confirm"),
     path("auth/2fa/", TwoFactorStatusView.as_view(), name="two-factor-status"),
     path("auth/2fa/setup/", TwoFactorSetupView.as_view(), name="two-factor-setup"),
     path("auth/2fa/confirm/", TwoFactorConfirmView.as_view(), name="two-factor-confirm"),

@@ -32,6 +32,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         from accounts.models import SignInLockout
+        from clients.models import ClientAccessCode
         from core.services.audit import record_audit_log
         from logs.models import StaffActivityLog
         from notifications.models import Notification
@@ -50,6 +51,7 @@ class Command(BaseCommand):
             "expired lockout counters": SignInLockout.objects.filter(
                 Q(locked_until__lt=now) | Q(locked_until__isnull=True, first_failure_at__lt=now - timedelta(days=1))
             ),
+            "old client sign-in codes": ClientAccessCode.objects.filter(created_at__lt=now - timedelta(days=2)),
         }
         counts = {}
         for label, qs in targets.items():
